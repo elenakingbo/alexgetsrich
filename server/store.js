@@ -294,7 +294,11 @@ export async function createFirestoreStore({ firestoreInstance = null } = {}) {
   let fsDb = firestoreInstance;
   if (!fsDb) {
     const { Firestore } = await import('@google-cloud/firestore');
-    const opts = { ignoreUndefinedProperties: true };
+    const opts = {
+      ignoreUndefinedProperties: true,
+      preferRest: true,
+      databaseId: process.env.FIRESTORE_DATABASE_ID || '(default)'
+    };
     if (process.env.GOOGLE_CLOUD_PROJECT) opts.projectId = process.env.GOOGLE_CLOUD_PROJECT;
     fsDb = new Firestore(opts);
   }

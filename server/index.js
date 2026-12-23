@@ -691,14 +691,53 @@ export async function createApp({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const PORT = Number(process.env.PORT || 3000);
-  const { app, store, stopTimer } = await createApp();
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`TradeUp server running on http://0.0.0.0:${PORT} (store: ${store.kind}, SMTP emails: ${isEmailConfigured() ? 'enabled' : 'disabled'})`);
+  const bootApp = express();
+  let innerApp = null;
+  let innerStore = null;
+  let innerStop = () => {};
+  let bootError = null;
+
+  const initPromise = createApp()
+    .then(({ app, store, stopTimer }) => {
+      innerApp = app;
+      innerStore = store;
+      innerStop = stopTimer;
+      console.log(`TradeUp initialized (store: ${store.kind}, SMTP emails: ${isEmailConfigured() ? 'enabled' : 'disabled'})`);
+    })
+    .catch((err) => {
+      bootError = err;
+      console.error('[startup] Failed to initialize TradeUp store:', err);
+    });
+
+  bootApp.use(async (req, res, next) => {
+    if (innerApp) return innerApp(req, res, next);
+    if (req.path === '/api/health') {
+      if (bootError) {
+        return res.status(503).json({
+          ok: false,
+          service: 'tradeup-paper-trading',
+          status: 'store_error',
+          error: bootError.message || String(bootError)
+        });
+      }
+      return res.json({ ok: true, service: 'tradeup-paper-trading', status: 'initializing' });
+    }
+    try {
+      await initPromise;
+    } catch {}
+    if (innerApp) return innerApp(req, res, next);
+    return res.status(503).json({
+      error: bootError ? `Database startup error: ${bootError.message || String(bootError)}` : 'Server is still starting up. Try again in a moment.'
+    });
+  });
+
+  const server = bootApp.listen(PORT, '0.0.0.0', () => {
+    console.log(`TradeUp server listening on http://0.0.0.0:${PORT}`);
   });
   const shutdown = () => {
-    stopTimer();
+    innerStop();
     server.close(() => {
-      store.close();
+      if (innerStore) innerStore.close();
       process.exit(0);
     });
   };
