@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TradeUp — Teen Paper Trading &amp; Cash Reward Arcade</title>
-  <meta name="description" content="Simulate daily US and Canadian stock market trading with XP levels, achievement badges, live-quote fallback, confetti milestones, and a PIN-protected Parent Portal." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>TradeUp — Alex Gets Rich</title>
+  <meta name="description" content="Private multi-device teen paper trading &amp; investing studio with live market quotes, XP levels, Investopedia guides, and Mom's cash reward portal." />
+  <meta name="theme-color" content="#0284c7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TradeUp" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -13,10 +20,15 @@
 <body>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
   <div id="app" class="app-shell">
-    <div class="loading-state">Opening the TradeUp market floor…</div>
+    <div class="loading-state">Opening TradeUp…</div>
   </div>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
   <script type="module" src="/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>

@@ -139,6 +139,24 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
       created_at TEXT NOT NULL,
       expires_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('teen', 'parent')),
+      display_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const today = new Date().toISOString().slice(0, 10);
@@ -162,13 +180,32 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
     seedInstruments(db);
   }
 
-  // Safe migrations for existing SQLite databases created before fee support
+  // Safe migrations for existing SQLite databases
   for (const ddl of [
     'ALTER TABLE account_state ADD COLUMN commission_fee REAL NOT NULL DEFAULT 0',
     'ALTER TABLE account_state ADD COLUMN us_fx_fee_pct REAL NOT NULL DEFAULT 1.5',
-    'ALTER TABLE trades ADD COLUMN fee REAL NOT NULL DEFAULT 0'
+    'ALTER TABLE trades ADD COLUMN fee REAL NOT NULL DEFAULT 0',
+    "ALTER TABLE account_state ADD COLUMN studied_topics_json TEXT NOT NULL DEFAULT '[]'",
+    'ALTER TABLE account_state ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 0'
   ]) {
     try { db.exec(ddl); } catch {}
+  }
+
+  // Seed default Teen & Mom login accounts on first boot
+  const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+  if (userCount === 0) {
+    const nowIso = new Date().toISOString();
+    const teenUser = (process.env.TEEN_USERNAME || 'alex').trim().toLowerCase();
+    const teenPass = process.env.TEEN_PASSWORD || 'tradeup2026';
+    const parentUser = (process.env.PARENT_USERNAME || 'mom').trim().toLowerCase();
+    const parentPass = process.env.PARENT_PASSWORD || 'mom2026';
+    const acct = db.prepare('SELECT teen_name, parent_name FROM account_state WHERE id = 1').get();
+    const insertUser = db.prepare(`
+      INSERT INTO users (username, password_hash, role, display_name, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    insertUser.run(teenUser, hashPin(teenPass), 'teen', acct?.teen_name || 'Alex', nowIso);
+    insertUser.run(parentUser, hashPin(parentPass), 'parent', acct?.parent_name || 'Mom', nowIso);
   }
 
   return db;

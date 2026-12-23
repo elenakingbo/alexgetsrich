@@ -45,6 +45,8 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
   const app = express();
   const SESSION_COOKIE = 'tradeup_parent_session';
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+  const AUTH_COOKIE = 'tradeup_session';
+  const AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '256kb' }));
@@ -58,6 +60,37 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
   }
 
+  function getAuthToken(req) {
+    const h = req.headers['x-auth-token'];
+    if (typeof h === 'string' && h.trim()) return h.trim();
+    const cookies = parseCookies(req.headers.cookie || '');
+    return cookies[AUTH_COOKIE] || '';
+  }
+
+  function getCurrentUser(req) {
+    const token = getAuthToken(req);
+    if (!token) return null;
+    const row = db.prepare(`
+      SELECT s.token, s.expires_at, u.id, u.username, u.role, u.display_name AS displayName
+      FROM auth_sessions s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.token = ?
+    `).get(token);
+    if (!row) return null;
+    if (Date.now() > row.expires_at) {
+      db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
+      return null;
+    }
+    return { id: row.id, username: row.username, role: row.role, displayName: row.displayName };
+  }
+
+  function requireAuth(req, res, next) {
+    const user = getCurrentUser(req);
+    if (!user) return res.status(401).json({ error: 'Please sign in to continue.' });
+    req.user = user;
+    return next();
+  }
+
   function getSessionToken(req) {
     const headerToken = req.headers['x-parent-token'];
     if (typeof headerToken === 'string' && headerToken.trim()) return headerToken.trim();
@@ -66,6 +99,8 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
   }
 
   function isParentAuthed(req) {
+    const user = req.user || getCurrentUser(req);
+    if (user && user.role === 'parent') return true;
     const token = getSessionToken(req);
     if (!token) return false;
     const row = db.prepare('SELECT token, expires_at FROM parent_sessions WHERE token = ?').get(token);
@@ -79,7 +114,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
 
   function requireParent(req, res, next) {
     if (!isParentAuthed(req)) {
-      return res.status(401).json({ error: 'Parent PIN unlock required.' });
+      return res.status(401).json({ error: "Mom's account or PIN unlock required." });
     }
     return next();
   }
@@ -125,6 +160,8 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     `).get();
     const progressProfit = Number((account.realized_profit - account.last_reported_profit).toFixed(2));
     const threshold = Math.max(1, Number(account.milestone_profit || 300));
+    let studiedTopics = [];
+    try { studiedTopics = JSON.parse(account.studied_topics_json || '[]'); } catch {}
 
     return {
       day: account.day_number,
@@ -139,6 +176,9 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
       progressPct: Number(Math.max(0, Math.min(100, (progressProfit / threshold) * 100)).toFixed(1)),
       pendingReportCount: pendingRow.count,
       pendingCashTotal: Number(pendingRow.totalCash.toFixed(2)),
+      studiedTopics,
+      onboardingDone: Boolean(account.onboarding_done),
+      user: req.user || getCurrentUser(req),
       portfolio,
       instruments,
       trades,
@@ -180,26 +220,109 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     return rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   }
 
+  // ---- Public Health & Auth Endpoints ----
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'tradeup-paper-trading', emailConfigured: isEmailConfigured() });
   });
 
-  app.get('/api/state', (req, res) => {
+  app.get('/api/auth/me', (req, res) => {
+    const user = getCurrentUser(req);
+    const acct = getAccount(db);
+    res.json({
+      authenticated: Boolean(user),
+      user,
+      teenName: acct?.teen_name || 'Alex'
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Enter your username and password.' });
+    }
+    const userRow = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+    if (!userRow || !verifyPin(password, userRow.password_hash)) {
+      return res.status(401).json({ error: 'Incorrect username or password.' });
+    }
+    const token = generateSessionToken();
+    const now = new Date().toISOString();
+    const expiresAt = Date.now() + AUTH_TTL_MS;
+    db.prepare('DELETE FROM auth_sessions WHERE expires_at < ?').run(Date.now());
+    db.prepare('INSERT INTO auth_sessions (token, user_id, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
+      .run(token, userRow.id, userRow.role, now, expiresAt);
+    const secureAttr = isSecureReq(req) ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${AUTH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=${Math.floor(AUTH_TTL_MS / 1000)}`);
+    res.json({
+      ok: true,
+      token,
+      user: { id: userRow.id, username: userRow.username, role: userRow.role, displayName: userRow.display_name }
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = getAuthToken(req);
+    if (token) db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
+    const pToken = getSessionToken(req);
+    if (pToken) db.prepare('DELETE FROM parent_sessions WHERE token = ?').run(pToken);
+    const secureAttr = isSecureReq(req) ? '; Secure' : '';
+    res.setHeader('Set-Cookie', [
+      `${AUTH_COOKIE}=; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=0`,
+      `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=0`
+    ]);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/auth/change-password', requireAuth, (req, res) => {
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 4) {
+      return res.status(400).json({ error: 'New password must be at least 4 characters.' });
+    }
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!row || !verifyPin(currentPassword, row.password_hash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPin(newPassword), req.user.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Authenticated App Endpoints ----
+  app.get('/api/state', requireAuth, (req, res) => {
     res.json(buildPublicState(req));
   });
 
-  app.post('/api/quotes/sync', async (req, res) => {
+  app.post('/api/progress/learn', requireAuth, (req, res) => {
+    const topicId = String(req.body?.topicId || '').trim().slice(0, 60);
+    if (!topicId) return res.status(400).json({ error: 'Missing topicId.' });
+    const account = getAccount(db);
+    let arr = [];
+    try { arr = JSON.parse(account.studied_topics_json || '[]'); } catch {}
+    if (!arr.includes(topicId)) {
+      arr.push(topicId);
+      db.prepare('UPDATE account_state SET studied_topics_json = ? WHERE id = 1').run(JSON.stringify(arr));
+    }
+    res.json({ studiedTopics: arr });
+  });
+
+  app.post('/api/progress/onboarding', requireAuth, (req, res) => {
+    const done = req.body?.done === undefined ? true : Boolean(req.body.done);
+    db.prepare('UPDATE account_state SET onboarding_done = ? WHERE id = 1').run(done ? 1 : 0);
+    res.json({ onboardingDone: done });
+  });
+
+  app.post('/api/quotes/sync', requireAuth, async (req, res) => {
     const result = await syncLiveQuotes(db, { force: true });
     res.json({ sync: result, state: buildPublicState(req) });
   });
 
-  app.post('/api/market/advance', (req, res) => {
+  app.post('/api/market/advance', requireAuth, (req, res) => {
     const steps = Math.max(1, Math.min(10, Number(req.body?.steps || 1)));
     advanceSimulatedDay(db, steps);
     res.json({ state: buildPublicState(req) });
   });
 
-  app.post('/api/market/regime', (req, res) => {
+  app.post('/api/market/regime', requireAuth, (req, res) => {
     const allowed = new Set(['normal', 'bullish', 'volatile', 'pullback']);
     const regime = String(req.body?.regime || 'normal');
     if (!allowed.has(regime)) return res.status(400).json({ error: 'Invalid market regime.' });
@@ -207,7 +330,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     res.json({ state: buildPublicState(req) });
   });
 
-  app.post('/api/trades', async (req, res) => {
+  app.post('/api/trades', requireAuth, async (req, res) => {
     const side = String(req.body?.side || '').toUpperCase();
     const symbol = String(req.body?.symbol || '').toUpperCase().trim();
     const shares = Number(req.body?.shares);
@@ -322,7 +445,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     });
   });
 
-  app.get('/api/export/trades.csv', (_req, res) => {
+  app.get('/api/export/trades.csv', requireAuth, (_req, res) => {
     const account = getAccount(db);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="tradeup-ledger-${account.current_date}.csv"`);
@@ -330,7 +453,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
   });
 
   // ---- Parent Portal Auth & Endpoints ----
-  app.post('/api/parent/login', (req, res) => {
+  app.post('/api/parent/login', requireAuth, (req, res) => {
     const pin = String(req.body?.pin || '').trim();
     const account = getAccount(db);
     if (!verifyPin(pin, account.pin_hash)) {
@@ -344,6 +467,19 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     const secureAttr = isSecureReq(req) ? '; Secure' : '';
     res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
     res.json({ ok: true, token });
+  });
+
+  app.post('/api/parent/users/password', requireParent, (req, res) => {
+    const role = req.body?.role === 'parent' ? 'parent' : 'teen';
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 4) {
+      return res.status(400).json({ error: 'Password must be at least 4 characters.' });
+    }
+    const target = db.prepare('SELECT id, username FROM users WHERE role = ? ORDER BY id ASC LIMIT 1').get(role);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPin(newPassword), target.id);
+    db.prepare('DELETE FROM auth_sessions WHERE user_id = ? AND token != ?').run(target.id, getAuthToken(req));
+    res.json({ ok: true, username: target.username, role });
   });
 
   app.post('/api/parent/logout', (req, res) => {

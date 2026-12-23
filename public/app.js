@@ -38,16 +38,11 @@ const REGIME_LABELS = {
   pullback: '🌧️ Pullback'
 };
 
-function loadStudied() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STUDIED_KEY) || '[]');
-    return new Set(Array.isArray(raw) ? raw : []);
-  } catch { return new Set(); }
-}
-
-const studiedTopics = loadStudied();
-function saveStudied() {
-  try { localStorage.setItem(STUDIED_KEY, JSON.stringify([...studiedTopics])); } catch {}
+const studiedTopics = new Set();
+function saveStudied(topicId) {
+  if (topicId) {
+    api('/api/progress/learn', { method: 'POST', body: JSON.stringify({ topicId }) }).catch(() => {});
+  }
 }
 
 let state = null;
@@ -68,6 +63,10 @@ const ui = {
   learnCategory: 'All',
   learnSearch: '',
   pinError: '',
+  loginError: '',
+  authChecked: false,
+  authenticated: false,
+  teenNameHint: 'Alex',
   theme: localStorage.getItem(THEME_KEY) || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 };
 
@@ -317,7 +316,7 @@ function openLearnModal(topicId) {
   document.getElementById('mark-learned-btn').addEventListener('click', () => {
     if (!studiedTopics.has(t.id)) {
       studiedTopics.add(t.id);
-      saveStudied();
+      saveStudied(t.id);
       toast(`📚 Learned "${t.title}" (+10 XP)!`, 'success');
       checkLevelUp();
       render();
@@ -396,7 +395,8 @@ function openOnboardingModal(startStep = 0) {
   const root = document.getElementById('modal-root');
 
   function dismiss(celebrate = false) {
-    try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch {}
+    state.onboardingDone = true;
+    api('/api/progress/onboarding', { method: 'POST', body: JSON.stringify({ done: true }) }).catch(() => {});
     root.innerHTML = '';
     if (celebrate) {
       launchConfetti(0.95);
@@ -446,7 +446,19 @@ function openOnboardingModal(startStep = 0) {
 }
 
 async function loadState() {
+  const me = await api('/api/auth/me');
+  ui.authChecked = true;
+  ui.authenticated = Boolean(me.authenticated);
+  ui.teenNameHint = me.teenName || 'Alex';
+  if (!ui.authenticated) {
+    state = null;
+    parentData = null;
+    renderLoginScreen();
+    return;
+  }
   state = await api('/api/state');
+  studiedTopics.clear();
+  for (const id of (state.studiedTopics || [])) studiedTopics.add(id);
   if (!state.instruments.some((i) => i.symbol === ui.selectedSymbol)) {
     ui.selectedSymbol = state.instruments[0].symbol;
   }
@@ -455,9 +467,60 @@ async function loadState() {
     await loadParentDashboard().catch(() => { parentData = null; });
   }
   render();
-  if (!localStorage.getItem(ONBOARDING_KEY)) {
+  if (!state.onboardingDone) {
     openOnboardingModal(0);
   }
+}
+
+function renderLoginScreen() {
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="login-shell pop-in">
+      <div class="card login-card">
+        <div class="login-brand">
+          <div class="login-logo" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+          </div>
+          <div>
+            <h1 style="margin:0;font-size:24px;font-weight:800;letter-spacing:-0.025em">TradeUp</h1>
+            <p class="text-muted" style="margin:4px 0 0;font-size:13px">🎄 ${esc(ui.teenNameHint)}'s Paper Trading &amp; Reward App</p>
+          </div>
+        </div>
+        <form id="app-login-form" class="login-form">
+          <div class="field">
+            <label for="login-username">Username</label>
+            <input id="login-username" name="username" class="input" type="text" autocomplete="username" placeholder="alex or mom" required autofocus />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" name="password" class="input" type="password" autocomplete="current-password" placeholder="Enter password" required />
+          </div>
+          ${ui.loginError ? `<div class="text-loss" style="font-size:12.5px;font-weight:600;text-align:center">${esc(ui.loginError)}</div>` : ''}
+          <button type="submit" class="btn btn-primary" style="width:100%;padding:11px;font-size:13.5px;margin-top:4px">Sign In →</button>
+        </form>
+        <div class="login-hint">
+          Works across phone, tablet &amp; laptop — every trade, badge &amp; reward stays synced automatically.<br />
+          <span style="display:inline-block;margin-top:4px">Tip: On iPhone/Android, tap <strong>Share → Add to Home Screen</strong> to install like a real app!</span>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('app-login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: String(fd.get('username') || '').trim(), password: String(fd.get('password') || '') })
+      });
+      ui.loginError = '';
+      toast('Welcome back! Syncing your portfolio…', 'success');
+      await loadState();
+    } catch (err) {
+      ui.loginError = err.message;
+      renderLoginScreen();
+    }
+  });
 }
 
 async function loadParentDashboard() {
@@ -672,6 +735,7 @@ function renderHeader(g) {
           <button id="sync-quotes-btn" class="btn">${s.quoteMode === 'live_fallback' ? '↻ Live Quotes' : '🎮 Sim Mode'}</button>
           <button id="next-day-btn" class="btn btn-primary">Next Day →</button>
           <button id="theme-toggle-btn" class="btn" title="Toggle theme">${ui.theme === 'dark' ? '☀️' : '🌙'}</button>
+          <button id="signout-btn" class="btn" title="Sign out of ${esc(state.user?.username || 'account')}">Sign Out</button>
         </div>
       </div>
 
@@ -1219,6 +1283,15 @@ function renderParentTab() {
           </div>
         </form>
       </div>
+      <form id="passwords-form" class="card card-pad stack" style="gap:10px">
+        <h3 class="card-title">🔑 Manage App Login Passwords</h3>
+        <p class="text-muted" style="margin:0;font-size:12px">Updating a password signs out other devices for that account automatically.</p>
+        <div class="form-2col">
+          <div class="field"><label>New Password for Alex (optional)</label><input class="input" name="teenPassword" type="password" placeholder="Min 4 characters" /></div>
+          <div class="field"><label>New Password for Mom (optional)</label><input class="input" name="parentPassword" type="password" placeholder="Min 4 characters" /></div>
+        </div>
+        <div><button type="submit" class="btn btn-sm btn-primary">Update Passwords</button></div>
+      </form>
     </div>
   `;
 }
@@ -1244,7 +1317,7 @@ function bindEvents() {
       const id = el.getAttribute('data-learn-mark');
       if (!studiedTopics.has(id)) {
         studiedTopics.add(id);
-        saveStudied();
+        saveStudied(id);
         toast(`📚 Learned "${LEARN_TOPICS[id].title}" (+10 XP)!`, 'success');
         checkLevelUp();
         render();
@@ -1269,6 +1342,32 @@ function bindEvents() {
 
   document.getElementById('guide-btn')?.addEventListener('click', () => openOnboardingModal(0));
   document.getElementById('celebrate-btn')?.addEventListener('click', () => launchConfetti(1.4));
+
+  document.getElementById('signout-btn')?.addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    state = null;
+    parentData = null;
+    ui.authenticated = false;
+    ui.tab = 'trade';
+    toast('Signed out safely.', 'info');
+    renderLoginScreen();
+  });
+
+  document.getElementById('passwords-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const tp = String(fd.get('teenPassword') || '').trim();
+    const pp = String(fd.get('parentPassword') || '').trim();
+    if (!tp && !pp) return toast('Enter at least one new password to update.', 'warning');
+    try {
+      if (tp) await api('/api/parent/users/password', { method: 'POST', body: JSON.stringify({ role: 'teen', newPassword: tp }) });
+      if (pp) await api('/api/parent/users/password', { method: 'POST', body: JSON.stringify({ role: 'parent', newPassword: pp }) });
+      e.target.reset();
+      toast('Passwords updated! Other devices signed out.', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 
   document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
     ui.theme = ui.theme === 'dark' ? 'light' : 'dark';

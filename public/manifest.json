@@ -1,0 +1,18 @@
+{
+  "name": "TradeUp — Alex Gets Rich",
+  "short_name": "TradeUp",
+  "description": "Teen paper trading & investing studio with live market quotes, XP, Investopedia guides, and Mom's cash reward portal.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f1f6fa",
+  "theme_color": "#0284c7",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

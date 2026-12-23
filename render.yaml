@@ -11,6 +11,14 @@ services:
         value: "3000"
       - key: DB_PATH
         value: /app/data/tradeup.sqlite
+      - key: TEEN_USERNAME
+        value: alex
+      - key: TEEN_PASSWORD
+        sync: false
+      - key: PARENT_USERNAME
+        value: mom
+      - key: PARENT_PASSWORD
+        sync: false
       - key: INITIAL_PARENT_PIN
         sync: false
       - key: QUOTE_MODE
