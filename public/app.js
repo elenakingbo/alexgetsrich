@@ -860,15 +860,50 @@ function renderTradeTab() {
               </div>
             </div>
             <div class="order-summary tabular">
-              <div class="stack" style="gap:8px">
-                <div class="kv"><span class="text-muted">Execution Price</span><span>${fmtMoney(stock.price)}</span></div>
-                <div class="kv"><span class="text-muted">Order Value</span><strong id="order-total">${fmtMoney(estTotal)}</strong></div>
-                <div class="kv"><span class="text-muted">${ui.orderSide === 'BUY' ? 'Cash Remaining' : 'Est. Realized P&amp;L'}</span><span id="order-after">${ui.orderSide === 'BUY' ? fmtMoney(Math.max(0, state.cash - estTotal)) : holding ? fmtMoney(qty * (stock.price - holding.avgCost), true) : '$0.00'}</span></div>
-                <div class="kv"><span class="text-muted" style="display:inline-flex;align-items:center;gap:5px">Position Weight ${tipBtn('diversification', 'Position Cap')}</span><span id="order-weight">${weight.toFixed(1)}% / ${state.settings.maxPositionPct}% cap</span></div>
-              </div>
+              ${(() => {
+                const comm = Math.max(0, Number(state.settings.commissionFee ?? 0));
+                const fxPct = (stock.market === 'US' && state.settings.currency === 'CAD') ? Math.max(0, Number(state.settings.usFxFeePct ?? 1.5)) : 0;
+                const fxFee = Number((estTotal * (fxPct / 100)).toFixed(2));
+                const totalFee = qty > 0 ? Number((comm + fxFee).toFixed(2)) : 0;
+                const netBuy = estTotal + totalFee;
+                const estSellPL = holding ? (estTotal - totalFee) - (qty * holding.avgCost) : 0;
+                return `
+                  <div class="stack" style="gap:7px">
+                    <div class="kv"><span class="text-muted">Subtotal (${qty || 0} × ${fmtMoney(stock.price)})</span><strong id="order-subtotal">${fmtMoney(estTotal)}</strong></div>
+                    <div class="kv"><span class="text-muted" style="display:inline-flex;align-items:center;gap:4px">Commission ${tipBtn('fees', 'Trading Fees')}</span><span id="order-comm" class="${comm > 0 ? 'text-warn font-semibold' : 'text-gain font-semibold'}">${fmtMoney(qty > 0 ? comm : 0)}</span></div>
+                    <div class="kv"><span class="text-muted">${fxPct > 0 ? `US FX Fee (${fxPct}%)` : 'FX Fee (CAD ticker)'}</span><span id="order-fx" class="${fxPct > 0 ? 'text-warn font-semibold' : 'text-gain font-semibold'}">${fxPct > 0 ? fmtMoney(fxFee) : '$0.00'}</span></div>
+                    <div class="kv" style="border-top:1px solid var(--border-subtle);padding-top:6px"><span class="text-muted">${ui.orderSide === 'BUY' ? 'Total Cost (incl. fee)' : 'Net Proceeds'}</span><strong id="order-total">${fmtMoney(ui.orderSide === 'BUY' ? netBuy : Math.max(0, estTotal - totalFee))}</strong></div>
+                    <div class="kv"><span class="text-muted">${ui.orderSide === 'BUY' ? 'Cash Remaining' : 'Est. Realized P&amp;L'}</span><span id="order-after">${ui.orderSide === 'BUY' ? fmtMoney(Math.max(0, state.cash - netBuy)) : holding ? fmtMoney(estSellPL, true) : '$0.00'}</span></div>
+                    <div class="kv"><span class="text-muted" style="display:inline-flex;align-items:center;gap:5px">Position Weight ${tipBtn('diversification', 'Position Cap')}</span><span id="order-weight">${weight.toFixed(1)}% / ${state.settings.maxPositionPct}% cap</span></div>
+                  </div>
+                `;
+              })()}
               <button id="submit-order-btn" class="btn ${ui.orderSide === 'BUY' ? 'btn-gain' : 'btn-loss'}" style="width:100%;padding:11px;font-size:13.5px">${ui.orderSide === 'BUY' ? '🚀 Place Buy Order' : '💸 Place Sell Order'}</button>
             </div>
           </div>
+          ${(() => {
+            const comm = Math.max(0, Number(state.settings.commissionFee ?? 0));
+            const fxPct = (stock.market === 'US' && state.settings.currency === 'CAD') ? Math.max(0, Number(state.settings.usFxFeePct ?? 1.5)) : 0;
+            const rtPct = (fxPct * 2).toFixed(1);
+            if (fxPct > 0) {
+              const estFx = estTotal * (fxPct / 100);
+              return `<div class="fee-callout" id="order-fee-banner">
+                <span><strong>⚠️ US FX Fee (${fxPct}% each way):</strong> Buying this U.S. ticker from a CAD account charges ${qty > 0 ? `<strong>${fmtMoney(estFx)}</strong> now ` : ''}~<strong>${fxPct}%</strong> on Buy <em>and</em> another <strong>${fxPct}%</strong> on Sell (~<strong>${rtPct}% round-trip</strong>)${comm > 0 ? ` plus <strong>${fmtMoney(comm)}</strong> commission` : ''}. Canadian tickers like <strong>VFV.TO</strong> or <strong>XIU.TO</strong> are <strong>$0 FX fee</strong>!</span>
+                <button type="button" class="btn btn-sm" data-learn-id="fees">Learn why →</button>
+              </div>`;
+            }
+            if (comm > 0) {
+              const pctNote = estTotal > 0 ? ` (${((comm / estTotal) * 100).toFixed(1)}% of this order)` : '';
+              return `<div class="fee-callout" id="order-fee-banner">
+                <span><strong>⚠️ Commission Fee:</strong> Mom enabled a <strong>${fmtMoney(comm)}</strong> flat fee per trade${pctNote}. Frequent trading eats into profits—think before you click!</span>
+                <button type="button" class="btn btn-sm" data-learn-id="fees">Learn why →</button>
+              </div>`;
+            }
+            return `<div class="fee-callout fee-free" id="order-fee-banner">
+              <span><strong>✅ $0 Fee Trade:</strong> Canadian-listed tickers traded in CAD have <strong>$0 commission</strong> and <strong>$0 FX fee</strong>—just like Wealthsimple!</span>
+              <button type="button" class="btn btn-sm" data-learn-id="fees">Compare fees →</button>
+            </div>`;
+          })()}
         </div>
       </div>
     </div>
@@ -974,6 +1009,7 @@ function renderPortfolioTab(g) {
             <div class="stat-box"><span style="display:flex;align-items:center;gap:5px">Journaled ${tipBtn('thesis', 'Thesis Note')}</span><strong style="font-size:21px">${notedPct.toFixed(0)}%</strong><span style="margin-top:2px">with thesis note</span></div>
             <div class="stat-box"><span>Best Trade</span><strong class="text-gain" style="font-size:16px">${fmtMoney(best, true)}</strong></div>
             <div class="stat-box"><span>Worst Trade</span><strong class="text-loss" style="font-size:16px">${fmtMoney(worst, true)}</strong></div>
+            <div class="stat-box" style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:5px">💸 Total Fees Paid ${tipBtn('fees', 'Trading & FX Fees')}</span><strong class="${Number(state.totalFeesPaid || 0) > 0 ? 'text-warn' : 'text-gain'}" style="font-size:16px">${fmtMoney(state.totalFeesPaid || 0)}</strong></div>
           </div>
         </div>
       </div>
@@ -1045,7 +1081,7 @@ function renderHistoryTab() {
       ${rows.length ? `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Day</th><th>Side</th><th>Ticker</th><th class="text-right">Shares</th><th class="text-right">Price</th><th class="text-right">Total</th><th class="text-right">Realized P&amp;L</th><th>Note</th></tr></thead>
+            <thead><tr><th>Day</th><th>Side</th><th>Ticker</th><th class="text-right">Shares</th><th class="text-right">Price</th><th class="text-right">Fee</th><th class="text-right">Total</th><th class="text-right">Realized P&amp;L</th><th>Note</th></tr></thead>
             <tbody class="tabular">
               ${rows.map((t) => `
                 <tr>
@@ -1054,6 +1090,7 @@ function renderHistoryTab() {
                   <td class="font-bold">${esc(t.symbol)}</td>
                   <td class="text-right">${t.shares}</td>
                   <td class="text-right">${fmtMoney(t.price)}</td>
+                  <td class="text-right ${Number(t.fee || 0) > 0 ? 'text-warn font-semibold' : 'text-muted'}">${fmtMoney(t.fee || 0)}</td>
                   <td class="text-right">${fmtMoney(t.total)}</td>
                   <td class="text-right font-bold ${t.realizedPL === null ? 'text-muted' : t.realizedPL >= 0 ? 'text-gain' : 'text-loss'}">${t.realizedPL === null ? '—' : fmtMoney(t.realizedPL, true)}</td>
                   <td class="text-muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.note || '—')}</td>
@@ -1167,6 +1204,10 @@ function renderParentTab() {
           <div class="form-2col">
             <div class="field"><label>Daily Loss Caution ($)</label><input class="input tabular" name="dailyLossLimit" type="number" min="0" step="50" value="${s.dailyLossLimit}" /></div>
             <div class="field"><label>New PIN (optional)</label><input class="input mono" name="newPin" type="password" placeholder="Keep current" /></div>
+          </div>
+          <div class="form-2col">
+            <div class="field"><label>Commission / Trade ($)</label><input class="input tabular" name="commissionFee" type="number" min="0" step="0.05" value="${Number(s.commissionFee ?? 0)}" /></div>
+            <div class="field"><label>US FX Fee (% CAD→USD)</label><input class="input tabular" name="usFxFeePct" type="number" min="0" max="10" step="0.1" value="${Number(s.usFxFeePct ?? 1.5)}" /></div>
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;font-weight:500">
             <input type="checkbox" name="requireNote" ${s.requireNote ? 'checked' : ''} />
@@ -1311,11 +1352,29 @@ function bindEvents() {
     const holding = getHolding(stock.symbol);
     const qty = Number(ui.orderShares) || 0;
     const est = qty * stock.price;
-    document.getElementById('order-total').textContent = fmtMoney(est);
-    document.getElementById('order-after').textContent = ui.orderSide === 'BUY' ? fmtMoney(Math.max(0, state.cash - est)) : holding ? fmtMoney(qty * (stock.price - holding.avgCost), true) : '$0.00';
+    const comm = Math.max(0, Number(state.settings.commissionFee ?? 0));
+    const fxPct = (stock.market === 'US' && state.settings.currency === 'CAD') ? Math.max(0, Number(state.settings.usFxFeePct ?? 1.5)) : 0;
+    const fxFee = Number((est * (fxPct / 100)).toFixed(2));
+    const totalFee = qty > 0 ? Number((comm + fxFee).toFixed(2)) : 0;
+    const netBuy = est + totalFee;
+    const subEl = document.getElementById('order-subtotal');
+    if (subEl) subEl.textContent = fmtMoney(est);
+    const commEl = document.getElementById('order-comm');
+    if (commEl) commEl.textContent = fmtMoney(qty > 0 ? comm : 0);
+    const fxEl = document.getElementById('order-fx');
+    if (fxEl) fxEl.textContent = fxPct > 0 ? fmtMoney(fxFee) : '$0.00';
+    document.getElementById('order-total').textContent = fmtMoney(ui.orderSide === 'BUY' ? netBuy : Math.max(0, est - totalFee));
+    document.getElementById('order-after').textContent = ui.orderSide === 'BUY' ? fmtMoney(Math.max(0, state.cash - netBuy)) : holding ? fmtMoney((est - totalFee) - (qty * holding.avgCost), true) : '$0.00';
     const nextVal = (holding ? holding.shares * stock.price : 0) + (ui.orderSide === 'BUY' ? est : -est);
     const w = state.portfolio.equity > 0 ? Math.max(0, (nextVal / state.portfolio.equity) * 100) : 0;
     document.getElementById('order-weight').textContent = `${w.toFixed(1)}% / ${state.settings.maxPositionPct}% cap`;
+    const bannerEl = document.getElementById('order-fee-banner');
+    if (bannerEl && fxPct > 0) {
+      bannerEl.querySelector('span').innerHTML = `<strong>⚠️ US FX Fee (${fxPct}% each way):</strong> Buying this U.S. ticker from a CAD account charges ${qty > 0 ? `<strong>${fmtMoney(fxFee)}</strong> now ` : ''}~<strong>${fxPct}%</strong> on Buy <em>and</em> another <strong>${fxPct}%</strong> on Sell (~<strong>${(fxPct * 2).toFixed(1)}% round-trip</strong>)${comm > 0 ? ` plus <strong>${fmtMoney(comm)}</strong> commission` : ''}. Canadian tickers like <strong>VFV.TO</strong> or <strong>XIU.TO</strong> are <strong>$0 FX fee</strong>!`;
+    } else if (bannerEl && comm > 0) {
+      const pctNote = est > 0 ? ` (${((comm / est) * 100).toFixed(1)}% of this order)` : '';
+      bannerEl.querySelector('span').innerHTML = `<strong>⚠️ Commission Fee:</strong> Mom enabled a <strong>${fmtMoney(comm)}</strong> flat fee per trade${pctNote}. Frequent trading eats into profits—think before you click!`;
+    }
   });
   document.getElementById('order-note')?.addEventListener('input', (e) => { ui.orderNote = e.target.value; });
 
@@ -1330,14 +1389,15 @@ function bindEvents() {
       ui.orderShares = '';
       ui.orderNote = '';
       const xpBonus = hadNote ? ' (+25 XP incl. note bonus!)' : ' (+15 XP)';
+      const feeNote = Number(res.fee || 0) > 0 ? ` · Fee: ${fmtMoney(res.fee)}` : '';
       if (res.triggeredReports?.length) {
         launchConfetti(1.6);
-        toast(`🎉 Milestone hit! ${fmtMoney(res.realizedPL, true)} booked — Reward Ticket sent to Mom!`, 'gold');
+        toast(`🎉 Milestone hit! ${fmtMoney(res.realizedPL, true)} booked${feeNote} — Reward Ticket sent to Mom!`, 'gold');
       } else if (ui.orderSide === 'SELL' && res.realizedPL > 0) {
         launchConfetti(0.9);
-        toast(`💚 Nice win! Sold for ${fmtMoney(res.realizedPL, true)}${xpBonus}`, 'success');
+        toast(`💚 Nice win! Sold for ${fmtMoney(res.realizedPL, true)}${feeNote}${xpBonus}`, 'success');
       } else {
-        toast(`${ui.orderSide === 'BUY' ? 'Bought!' : 'Sold!'} Order filled${xpBonus}`, 'success');
+        toast(`${ui.orderSide === 'BUY' ? 'Bought!' : 'Sold!'} Order filled${feeNote}${xpBonus}`, 'success');
       }
       checkLevelUp();
       render();
@@ -1470,6 +1530,8 @@ function bindEvents() {
       monthlyCap: Number(fd.get('monthlyCap')),
       maxPositionPct: Number(fd.get('maxPositionPct')),
       dailyLossLimit: Number(fd.get('dailyLossLimit')),
+      commissionFee: Number(fd.get('commissionFee')),
+      usFxFeePct: Number(fd.get('usFxFeePct')),
       newPin: String(fd.get('newPin') || '').trim(),
       requireNote: fd.get('requireNote') === 'on'
     };

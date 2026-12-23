@@ -53,7 +53,24 @@ try {
     body: JSON.stringify({ side: 'BUY', symbol: 'VFV.TO', shares: 10, note: 'Core index position' })
   });
   assert.equal(buy.status, 201);
+  assert.equal(buy.json.fee, 0);
   assert.equal(buy.json.state.portfolio.holdings.length, 1);
+
+  // 3b. US ticker FX conversion fee check (1.5% each way on CAD account)
+  const usBuy = await req('/api/trades', {
+    method: 'POST',
+    body: JSON.stringify({ side: 'BUY', symbol: 'NVDA', shares: 1, note: 'FX fee test' })
+  });
+  assert.equal(usBuy.status, 201);
+  assert.ok(usBuy.json.fee > 0, 'Expected US FX fee on NVDA buy');
+  const usSell = await req('/api/trades', {
+    method: 'POST',
+    body: JSON.stringify({ side: 'SELL', symbol: 'NVDA', shares: 1, note: 'FX round-trip test' })
+  });
+  assert.equal(usSell.status, 201);
+  assert.ok(usSell.json.fee > 0, 'Expected US FX fee on NVDA sell');
+  assert.ok(usSell.json.realizedPL < 0, 'Immediate round-trip US trade should lose ~3% to FX fees');
+  assert.ok(usSell.json.state.totalFeesPaid > 0);
 
   // 4. Advance simulated day & verify equity snapshot created
   const adv = await req('/api/market/advance', { method: 'POST', body: JSON.stringify({ steps: 2 }) });

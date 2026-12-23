@@ -107,9 +107,11 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
       shares: t.shares,
       price: t.price,
       total: t.total,
+      fee: Number(t.fee || 0),
       realizedPL: t.realized_pl,
       note: t.note || ''
     }));
+    const feesRow = db.prepare('SELECT COALESCE(SUM(fee), 0) AS totalFees FROM trades').get();
     const equityCurve = db.prepare('SELECT day_number AS day, snapshot_date AS date, equity, cash FROM equity_snapshots ORDER BY id ASC').all();
     const pendingRow = db.prepare(`
       SELECT COUNT(*) AS count, COALESCE(SUM(cash_payout), 0) AS totalCash
@@ -117,13 +119,14 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
       WHERE status = 'Pending Review'
     `).get();
     const progressProfit = Number((account.realized_profit - account.last_reported_profit).toFixed(2));
-    const threshold = Math.max(1, Number(account.milestone_profit || 500));
+    const threshold = Math.max(1, Number(account.milestone_profit || 300));
 
     return {
       day: account.day_number,
       currentDate: account.current_date,
       cash: Number(account.cash.toFixed(2)),
       realizedProfit: Number(account.realized_profit.toFixed(2)),
+      totalFeesPaid: Number((feesRow?.totalFees || 0).toFixed(2)),
       lastReportedProfit: Number(account.last_reported_profit.toFixed(2)),
       dayStartEquity: Number(account.day_start_equity.toFixed(2)),
       progressProfit,
@@ -162,12 +165,12 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
   function buildCsv() {
     const trades = db.prepare('SELECT * FROM trades ORDER BY created_at DESC').all();
     const reports = db.prepare('SELECT * FROM payout_reports ORDER BY created_at DESC').all();
-    const rows = [['Section', 'ID', 'Day', 'Date', 'Side_Status', 'Symbol_Teen', 'Shares', 'Price_Rate', 'Total_Profit', 'RealizedPL_CashPayout', 'EmailSent', 'Note']];
+    const rows = [['Section', 'ID', 'Day', 'Date', 'Side_Status', 'Symbol_Teen', 'Shares', 'Price_Rate', 'Total_Profit', 'Fee', 'RealizedPL_CashPayout', 'EmailSent', 'Note']];
     for (const t of trades) {
-      rows.push(['TRADE', t.id, t.day_number, t.trade_date, t.side, t.symbol, t.shares, t.price, t.total, t.realized_pl ?? '', '', t.note || '']);
+      rows.push(['TRADE', t.id, t.day_number, t.trade_date, t.side, t.symbol, t.shares, t.price, t.total, Number(t.fee || 0), t.realized_pl ?? '', '', t.note || '']);
     }
     for (const r of reports) {
-      rows.push(['PAYOUT_REPORT', r.id, r.day_number, r.report_date, r.status, r.teen_name, '', `${r.payout_percent}%`, r.profit_earned, r.cash_payout, r.email_sent ? 'YES' : 'NO', r.cap_note || '']);
+      rows.push(['PAYOUT_REPORT', r.id, r.day_number, r.report_date, r.status, r.teen_name, '', `${r.payout_percent}%`, r.profit_earned, 0, r.cash_payout, r.email_sent ? 'YES' : 'NO', r.cap_note || '']);
     }
     return rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   }
@@ -224,15 +227,20 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     const existingPos = db.prepare('SELECT * FROM positions WHERE symbol = ?').get(symbol);
     const nowIso = new Date().toISOString();
     const tradeId = `TRD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const gross = Number((shares * inst.price).toFixed(2));
+    const commission = Math.max(0, Number(account.commission_fee ?? 0));
+    const fxRatePct = (inst.market === 'US' && account.currency === 'CAD') ? Math.max(0, Number(account.us_fx_fee_pct ?? 1.5)) : 0;
+    const fxFee = Number((gross * (fxRatePct / 100)).toFixed(2));
+    const fee = Number((commission + fxFee).toFixed(2));
     let realizedPL = null;
     let total = 0;
 
     if (side === 'BUY') {
-      total = Number((shares * inst.price).toFixed(2));
+      total = Number((gross + fee).toFixed(2));
       if (total > account.cash + 0.005) {
-        return res.status(400).json({ error: `Insufficient cash. Available: ${account.cash.toFixed(2)}` });
+        return res.status(400).json({ error: `Insufficient cash (incl. ${fee.toFixed(2)} fee). Available: ${account.cash.toFixed(2)}` });
       }
-      const nextVal = ((existingPos ? existingPos.shares : 0) * inst.price) + total;
+      const nextVal = ((existingPos ? existingPos.shares : 0) * inst.price) + gross;
       const nextWeightPct = portfolio.equity > 0 ? (nextVal / portfolio.equity) * 100 : 100;
       if (account.max_position_pct > 0 && nextWeightPct > account.max_position_pct + 0.01) {
         return res.status(400).json({
@@ -253,9 +261,9 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
         `).run(symbol, newShares, newAvg, nowIso);
         db.prepare('UPDATE account_state SET cash = ? WHERE id = 1').run(Number(Math.max(0, account.cash - total).toFixed(2)));
         db.prepare(`
-          INSERT INTO trades (id, day_number, trade_date, created_at, side, symbol, shares, price, total, realized_pl, note)
-          VALUES (?, ?, ?, ?, 'BUY', ?, ?, ?, ?, NULL, ?)
-        `).run(tradeId, account.day_number, account.current_date, nowIso, symbol, Number(shares.toFixed(4)), inst.price, total, note);
+          INSERT INTO trades (id, day_number, trade_date, created_at, side, symbol, shares, price, total, fee, realized_pl, note)
+          VALUES (?, ?, ?, ?, 'BUY', ?, ?, ?, ?, ?, NULL, ?)
+        `).run(tradeId, account.day_number, account.current_date, nowIso, symbol, Number(shares.toFixed(4)), inst.price, total, fee, note);
         db.prepare('COMMIT').run();
       } catch (err) {
         db.prepare('ROLLBACK').run();
@@ -266,7 +274,10 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
         return res.status(400).json({ error: `You only own ${existingPos ? existingPos.shares : 0} shares of ${symbol}.` });
       }
       const sellShares = Number(Math.min(shares, existingPos.shares).toFixed(4));
-      total = Number((sellShares * inst.price).toFixed(2));
+      const sellGross = Number((sellShares * inst.price).toFixed(2));
+      const sellFxFee = Number((sellGross * (fxRatePct / 100)).toFixed(2));
+      const sellFee = Number((commission + sellFxFee).toFixed(2));
+      total = Number(Math.max(0, sellGross - sellFee).toFixed(2));
       const costBasis = sellShares * existingPos.avg_cost;
       realizedPL = Number((total - costBasis).toFixed(2));
       const remaining = Number((existingPos.shares - sellShares).toFixed(4));
@@ -283,9 +294,9 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
           Number((account.realized_profit + realizedPL).toFixed(2))
         );
         db.prepare(`
-          INSERT INTO trades (id, day_number, trade_date, created_at, side, symbol, shares, price, total, realized_pl, note)
-          VALUES (?, ?, ?, ?, 'SELL', ?, ?, ?, ?, ?, ?)
-        `).run(tradeId, account.day_number, account.current_date, nowIso, symbol, sellShares, inst.price, total, realizedPL, note);
+          INSERT INTO trades (id, day_number, trade_date, created_at, side, symbol, shares, price, total, fee, realized_pl, note)
+          VALUES (?, ?, ?, ?, 'SELL', ?, ?, ?, ?, ?, ?, ?)
+        `).run(tradeId, account.day_number, account.current_date, nowIso, symbol, sellShares, inst.price, total, sellFee, realizedPL, note);
         db.prepare('COMMIT').run();
       } catch (err) {
         db.prepare('ROLLBACK').run();
@@ -295,9 +306,11 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
 
     const newReports = side === 'SELL' ? createMilestoneReportsIfNeeded(db, 'auto') : [];
     await dispatchMilestoneEmails(newReports);
+    const chargedFee = side === 'BUY' ? fee : Number((commission + Number((Math.min(shares, existingPos.shares) * inst.price * (fxRatePct / 100)).toFixed(2))).toFixed(2));
 
     res.status(201).json({
       tradeId,
+      fee: chargedFee,
       realizedPL,
       triggeredReports: newReports,
       state: buildPublicState(req)
@@ -404,6 +417,8 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     const maxPositionPct = Math.max(10, Math.min(100, Number(b.maxPositionPct ?? account.max_position_pct)));
     const dailyLossLimit = Math.max(0, Number(b.dailyLossLimit ?? account.daily_loss_limit));
     const requireNote = b.requireNote === undefined ? account.require_note : (b.requireNote ? 1 : 0);
+    const commissionFee = Math.max(0, Number(b.commissionFee ?? account.commission_fee ?? 0));
+    const usFxFeePct = Math.max(0, Math.min(10, Number(b.usFxFeePct ?? account.us_fx_fee_pct ?? 1.5)));
 
     let pinHash = account.pin_hash;
     if (b.newPin !== undefined && String(b.newPin).trim() !== '') {
@@ -416,9 +431,9 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
       UPDATE account_state SET
         teen_name = ?, parent_name = ?, parent_email = ?, currency = ?, quote_mode = ?,
         milestone_profit = ?, payout_percent = ?, monthly_cap = ?, max_position_pct = ?,
-        daily_loss_limit = ?, require_note = ?, pin_hash = ?
+        daily_loss_limit = ?, require_note = ?, commission_fee = ?, us_fx_fee_pct = ?, pin_hash = ?
       WHERE id = 1
-    `).run(teenName, parentName, parentEmail, currency, quoteMode, milestoneProfit, payoutPercent, monthlyCap, maxPositionPct, dailyLossLimit, requireNote, pinHash);
+    `).run(teenName, parentName, parentEmail, currency, quoteMode, milestoneProfit, payoutPercent, monthlyCap, maxPositionPct, dailyLossLimit, requireNote, commissionFee, usFxFeePct, pinHash);
 
     res.json({ settings: getPublicSettings(getAccount(db)), state: buildPublicState(req) });
   });

@@ -580,6 +580,24 @@ tr:last-child td { border-bottom: none; }
   font-size: 12px;
   line-height: 1.45;
 }
+.fee-callout {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--gold-border);
+  background: var(--gold-soft);
+  font-size: 12.2px;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fee-callout.fee-free {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 .investopedia-link {
   display: inline-flex;
   align-items: center;

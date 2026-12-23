@@ -59,6 +59,8 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
       max_position_pct REAL NOT NULL DEFAULT 40,
       daily_loss_limit REAL NOT NULL DEFAULT 300,
       require_note INTEGER NOT NULL DEFAULT 0,
+      commission_fee REAL NOT NULL DEFAULT 0,
+      us_fx_fee_pct REAL NOT NULL DEFAULT 1.5,
       quote_mode TEXT NOT NULL DEFAULT 'live_fallback',
       market_regime TEXT NOT NULL DEFAULT 'normal',
       pin_hash TEXT NOT NULL
@@ -98,6 +100,7 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
       shares REAL NOT NULL,
       price REAL NOT NULL,
       total REAL NOT NULL,
+      fee REAL NOT NULL DEFAULT 0,
       realized_pl REAL,
       note TEXT DEFAULT ''
     );
@@ -159,6 +162,15 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
     seedInstruments(db);
   }
 
+  // Safe migrations for existing SQLite databases created before fee support
+  for (const ddl of [
+    'ALTER TABLE account_state ADD COLUMN commission_fee REAL NOT NULL DEFAULT 0',
+    'ALTER TABLE account_state ADD COLUMN us_fx_fee_pct REAL NOT NULL DEFAULT 1.5',
+    'ALTER TABLE trades ADD COLUMN fee REAL NOT NULL DEFAULT 0'
+  ]) {
+    try { db.exec(ddl); } catch {}
+  }
+
   return db;
 }
 
@@ -197,6 +209,8 @@ export function getPublicSettings(account) {
     maxPositionPct: account.max_position_pct,
     dailyLossLimit: account.daily_loss_limit,
     requireNote: Boolean(account.require_note),
+    commissionFee: Number(account.commission_fee ?? 0),
+    usFxFeePct: Number(account.us_fx_fee_pct ?? 1.5),
     quoteMode: account.quote_mode,
     marketRegime: account.market_regime
   };

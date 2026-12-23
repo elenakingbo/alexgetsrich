@@ -28,6 +28,8 @@ const DEFAULT_SETTINGS = {
   maxPositionPct: 40,
   dailyLossLimit: 300,
   requireNote: false,
+  commissionFee: 0,
+  usFxFeePct: 1.5,
   quoteMode: 'simulated',
   marketRegime: 'normal'
 };
@@ -84,22 +86,33 @@ function loadDb() {
   try {
     const raw = JSON.parse(localStorage.getItem(DB_KEY) || 'null');
     if (raw && Array.isArray(raw.instruments) && raw.settings) {
+      let dirty = false;
       if (!raw.settingsVersion && raw.settings.payoutPercent === 10 && raw.settings.milestoneProfit === 500) {
         raw.settings.milestoneProfit = 300;
         raw.settings.payoutPercent = 35;
         raw.settings.monthlyCap = 150;
         raw.settingsVersion = 2;
-        saveDb(raw);
+        dirty = true;
       }
       if (raw.settings.parentName === 'Parent') {
         raw.settings.parentName = 'Mom';
-        saveDb(raw);
+        dirty = true;
       }
+      if (raw.settings.commissionFee === undefined) {
+        raw.settings.commissionFee = 0;
+        dirty = true;
+      }
+      if (raw.settings.usFxFeePct === undefined) {
+        raw.settings.usFxFeePct = 1.5;
+        raw.settingsVersion = 3;
+        dirty = true;
+      }
+      if (dirty) saveDb(raw);
       return raw;
     }
   } catch {}
   const fresh = createFreshDb();
-  fresh.settingsVersion = 2;
+  fresh.settingsVersion = 3;
   saveDb(fresh);
   return fresh;
 }
@@ -151,12 +164,14 @@ function buildPublicState(db) {
   const portfolio = computePortfolio(db);
   const pending = db.reports.filter((r) => r.status === 'Pending Review');
   const progressProfit = Number((db.realizedProfit - db.lastReportedProfit).toFixed(2));
-  const threshold = Math.max(1, Number(db.settings.milestoneProfit || 500));
+  const threshold = Math.max(1, Number(db.settings.milestoneProfit || 300));
+  const totalFeesPaid = Number(db.trades.reduce((s, t) => s + Number(t.fee || 0), 0).toFixed(2));
   return {
     day: db.day,
     currentDate: db.currentDate,
     cash: Number(db.cash.toFixed(2)),
     realizedProfit: Number(db.realizedProfit.toFixed(2)),
+    totalFeesPaid,
     lastReportedProfit: Number(db.lastReportedProfit.toFixed(2)),
     dayStartEquity: Number(db.dayStartEquity.toFixed(2)),
     progressProfit,
@@ -223,12 +238,12 @@ function createMilestones(db, source = 'auto') {
 
 export function buildCsvDownload() {
   const db = loadDb();
-  const rows = [['Section', 'ID', 'Day', 'Date', 'Side_Status', 'Symbol_Teen', 'Shares', 'Price_Rate', 'Total_Profit', 'RealizedPL_CashPayout', 'Note']];
+  const rows = [['Section', 'ID', 'Day', 'Date', 'Side_Status', 'Symbol_Teen', 'Shares', 'Price_Rate', 'Total_Profit', 'Fee', 'RealizedPL_CashPayout', 'Note']];
   for (const t of db.trades) {
-    rows.push(['TRADE', t.id, t.day, t.date, t.side, t.symbol, t.shares, t.price, t.total, t.realizedPL ?? '', t.note || '']);
+    rows.push(['TRADE', t.id, t.day, t.date, t.side, t.symbol, t.shares, t.price, t.total, Number(t.fee || 0), t.realizedPL ?? '', t.note || '']);
   }
   for (const r of db.reports) {
-    rows.push(['PAYOUT_REPORT', r.id, r.day, r.date, r.status, r.teenName, '', `${r.payoutPercent}%`, r.profitEarned, r.cashPayout, r.capNote || '']);
+    rows.push(['PAYOUT_REPORT', r.id, r.day, r.date, r.status, r.teenName, '', `${r.payoutPercent}%`, r.profitEarned, 0, r.cashPayout, r.capNote || '']);
   }
   const csv = rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -303,13 +318,18 @@ export async function localApi(url, opts = {}) {
     if (!inst) throw new Error(`Unknown ticker: ${symbol}`);
     const portfolio = computePortfolio(db);
     const existing = db.positions[symbol];
+    const gross = Number((shares * inst.price).toFixed(2));
+    const commission = Math.max(0, Number(db.settings.commissionFee ?? 0));
+    const fxRatePct = (inst.market === 'US' && db.settings.currency === 'CAD') ? Math.max(0, Number(db.settings.usFxFeePct ?? 1.5)) : 0;
+    const buyFxFee = Number((gross * (fxRatePct / 100)).toFixed(2));
+    let chargedFee = Number((commission + buyFxFee).toFixed(2));
     let realizedPL = null;
     let total = 0;
 
     if (side === 'BUY') {
-      total = Number((shares * inst.price).toFixed(2));
-      if (total > db.cash + 0.005) throw new Error(`Insufficient cash. Available: ${db.cash.toFixed(2)}`);
-      const nextVal = ((existing ? existing.shares : 0) * inst.price) + total;
+      total = Number((gross + chargedFee).toFixed(2));
+      if (total > db.cash + 0.005) throw new Error(`Insufficient cash (incl. ${chargedFee.toFixed(2)} fee). Available: ${db.cash.toFixed(2)}`);
+      const nextVal = ((existing ? existing.shares : 0) * inst.price) + gross;
       const weight = portfolio.equity > 0 ? (nextVal / portfolio.equity) * 100 : 100;
       if (db.settings.maxPositionPct > 0 && weight > db.settings.maxPositionPct + 0.01) {
         throw new Error(`Blocked by max position rule (${db.settings.maxPositionPct}% cap). Order would make ${symbol} ${weight.toFixed(1)}%.`);
@@ -322,7 +342,10 @@ export async function localApi(url, opts = {}) {
     } else {
       if (!existing || existing.shares + 0.00001 < shares) throw new Error(`You only own ${existing ? existing.shares : 0} shares of ${symbol}.`);
       const ss = Number(Math.min(shares, existing.shares).toFixed(4));
-      total = Number((ss * inst.price).toFixed(2));
+      const sellGross = Number((ss * inst.price).toFixed(2));
+      const sellFxFee = Number((sellGross * (fxRatePct / 100)).toFixed(2));
+      chargedFee = Number((commission + sellFxFee).toFixed(2));
+      total = Number(Math.max(0, sellGross - chargedFee).toFixed(2));
       realizedPL = Number((total - ss * existing.avgCost).toFixed(2));
       const rem = Number((existing.shares - ss).toFixed(4));
       if (rem <= 0.00001) delete db.positions[symbol];
@@ -331,15 +354,15 @@ export async function localApi(url, opts = {}) {
       db.realizedProfit = Number((db.realizedProfit + realizedPL).toFixed(2));
     }
     const tradeId = `TRD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    db.trades.unshift({ id: tradeId, day: db.day, date: db.currentDate, createdAt: new Date().toISOString(), side, symbol, shares: Number(shares.toFixed(4)), price: inst.price, total, realizedPL, note });
+    db.trades.unshift({ id: tradeId, day: db.day, date: db.currentDate, createdAt: new Date().toISOString(), side, symbol, shares: Number(shares.toFixed(4)), price: inst.price, total, fee: chargedFee, realizedPL, note });
     const triggeredReports = side === 'SELL' ? createMilestones(db, 'auto') : [];
     saveDb(db);
-    return { tradeId, realizedPL, triggeredReports, state: buildPublicState(db) };
+    return { tradeId, fee: chargedFee, realizedPL, triggeredReports, state: buildPublicState(db) };
   }
 
   if (url === '/api/parent/login' && method === 'POST') {
     if (String(body.pin || '').trim() !== db.parentPin) {
-      const err = new Error('Incorrect Parent PIN.');
+      const err = new Error('Incorrect PIN.');
       err.status = 401;
       throw err;
     }
@@ -353,7 +376,7 @@ export async function localApi(url, opts = {}) {
   }
 
   if (!parentAuthed && url.startsWith('/api/parent/')) {
-    const err = new Error('Parent PIN unlock required.');
+    const err = new Error("Mom's PIN unlock required.");
     err.status = 401;
     throw err;
   }
@@ -375,12 +398,12 @@ export async function localApi(url, opts = {}) {
   }
 
   if (url === '/api/parent/reports/demo' && method === 'POST') {
-    const threshold = Math.max(1, Number(db.settings.milestoneProfit || 500));
+    const threshold = Math.max(1, Number(db.settings.milestoneProfit || 300));
     const needed = Math.max(50, Number((threshold - (db.realizedProfit - db.lastReportedProfit) + 25).toFixed(2)));
     const nvda = getInst(db, 'NVDA') || { price: 140 };
     db.cash = Number((db.cash + needed).toFixed(2));
     db.realizedProfit = Number((db.realizedProfit + needed).toFixed(2));
-    db.trades.unshift({ id: `DEMO-${Date.now()}`, day: db.day, date: db.currentDate, createdAt: new Date().toISOString(), side: 'SELL', symbol: 'NVDA', shares: 10, price: nvda.price, total: Number((10 * nvda.price).toFixed(2)), realizedPL: needed, note: 'Demo trade to preview payout report' });
+    db.trades.unshift({ id: `DEMO-${Date.now()}`, day: db.day, date: db.currentDate, createdAt: new Date().toISOString(), side: 'SELL', symbol: 'NVDA', shares: 10, price: nvda.price, total: Number((10 * nvda.price).toFixed(2)), fee: 0, realizedPL: needed, note: 'Demo trade to preview payout report' });
     const triggeredReports = createMilestones(db, 'demo');
     saveDb(db);
     return { triggeredReports, state: buildPublicState(db) };
@@ -402,7 +425,7 @@ export async function localApi(url, opts = {}) {
     db.settings = {
       ...db.settings,
       teenName: String(body.teenName ?? db.settings.teenName).trim() || 'Alex',
-      parentName: String(body.parentName ?? db.settings.parentName).trim() || 'Parent',
+      parentName: String(body.parentName ?? db.settings.parentName).trim() || 'Mom',
       parentEmail: String(body.parentEmail ?? db.settings.parentEmail).trim(),
       currency: body.currency === 'USD' ? 'USD' : 'CAD',
       quoteMode: body.quoteMode === 'live_fallback' ? 'live_fallback' : 'simulated',
@@ -411,6 +434,8 @@ export async function localApi(url, opts = {}) {
       monthlyCap: Math.max(0, Number(body.monthlyCap ?? db.settings.monthlyCap)),
       maxPositionPct: Math.max(10, Math.min(100, Number(body.maxPositionPct ?? db.settings.maxPositionPct))),
       dailyLossLimit: Math.max(0, Number(body.dailyLossLimit ?? db.settings.dailyLossLimit)),
+      commissionFee: Math.max(0, Number(body.commissionFee ?? db.settings.commissionFee ?? 0)),
+      usFxFeePct: Math.max(0, Math.min(10, Number(body.usFxFeePct ?? db.settings.usFxFeePct ?? 1.5))),
       requireNote: Boolean(body.requireNote)
     };
     if (body.newPin && String(body.newPin).trim()) db.parentPin = String(body.newPin).trim();

@@ -242,9 +242,22 @@ export const LEARN_TOPICS = {
     riskClass: 'chip-live',
     summary: 'In Canada, a Tax-Free Savings Account lets adults (18 or 19+ depending on province) invest in stocks, ETFs, and bonds with ZERO tax on growth or withdrawals.',
     example: 'When you turn of age in Canada, profits you earn inside a TFSA stay 100% yours to keep!',
-    tip: 'Building smart habits in TradeUp today means you will be totally ready when you open your first real TFSA.',
+    tip: 'Building smart habits today gets you ready for your first TFSA—and remember, the CRA can tax frequent day trading inside a TFSA!',
     investopedia: 'https://www.investopedia.com/terms/t/tax-free-savings-account-tfsa.asp',
-    keywords: ['tfsa', 'canada', 'tax free', 'savings', '18', '19']
+    keywords: ['tfsa', 'canada', 'tax free', 'savings', '18', '19', 'cra', 'day trading']
+  },
+  fees: {
+    id: 'fees',
+    icon: '💱',
+    title: 'Trading & US FX Fees',
+    category: 'Risk & Safety',
+    risk: 'Hidden Cost',
+    riskClass: 'chip-warn',
+    summary: 'Even "$0 commission" apps in Canada (like Wealthsimple) charge a 1.5% currency conversion (FX) fee when buying AND selling U.S. stocks from a CAD account—about 3% round-trip!',
+    example: 'Buy $1,000 of NVDA in CAD → $15 FX fee now. Sell $1,000 later → another $15 FX fee ($30 gone!). Buying VFV.TO or XIU.TO in CAD is $0 fee.',
+    tip: 'A U.S. stock needs to rise ~3%+ just to break even on FX fees! Big banks also charge $6.95–$9.99 per trade—Mom can turn that on in Mom’s Portal to test it.',
+    investopedia: 'https://www.investopedia.com/terms/f/foreign-exchange-fee.asp',
+    keywords: ['fee', 'commission', 'fx', 'currency', 'conversion', 'wealthsimple', 'spread', 'cad', 'usd']
   },
   milestone: {
     id: 'milestone',
