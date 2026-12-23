@@ -1,0 +1,19 @@
+{
+  "name": "tradeup-paper-trading",
+  "version": "1.0.0",
+  "description": "Full-stack teen paper trading simulator with real-quote fallback and PIN-protected parent payout reward reports.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node server/test-smoke.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "nodemailer": "^6.10.0"
+  }
+}
