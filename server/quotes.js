@@ -10,7 +10,7 @@ async function fetchYahooQuote(symbol) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=3mo`;
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'TradeUp-PaperTrading/1.0' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TradeUp/1.0)' }
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -21,10 +21,14 @@ async function fetchYahooQuote(symbol) {
       .filter((v) => typeof v === 'number' && Number.isFinite(v))
       .map((v) => Number(v.toFixed(2)));
     const price = Number(meta.regularMarketPrice.toFixed(2));
+    // chartPreviousClose reflects the start of the 3mo window; use yesterday's close for daily change.
+    const prevClose = closes.length >= 2
+      ? closes[closes.length - 2]
+      : Number((meta.previousClose || meta.chartPreviousClose || price).toFixed(2));
     if (closes.length >= 2) closes[closes.length - 1] = price;
     return {
       price,
-      prevClose: Number((meta.chartPreviousClose || meta.previousClose || price).toFixed(2)),
+      prevClose,
       open: Number((meta.regularMarketOpen || price).toFixed(2)),
       dayHigh: Number((meta.regularMarketDayHigh || price).toFixed(2)),
       dayLow: Number((meta.regularMarketDayLow || price).toFixed(2)),

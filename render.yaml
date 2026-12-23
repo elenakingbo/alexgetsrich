@@ -1,35 +1,39 @@
 services:
   - type: web
-    name: tradeup-paper-trading
-    runtime: node
-    # Persistent disks require starter plan or higher on Render.
-    # For Render's free tier, remove the disk section below (data resets on redeploy).
+    name: alexgetsrich
+    runtime: docker
+    # Starter ($7/mo) keeps the SQLite disk persistent and avoids idle sleep.
+    # For Render's Free tier ($0/mo), change plan to "free" and remove the disk block below.
     plan: starter
-    buildCommand: npm ci --omit=dev
-    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
-      - key: NODE_VERSION
-        value: "22"
+      - key: PORT
+        value: "3000"
       - key: DB_PATH
         value: /app/data/tradeup.sqlite
       - key: INITIAL_PARENT_PIN
         sync: false
       - key: QUOTE_MODE
         value: live_fallback
+      - key: FINNHUB_API_KEY
+        sync: false
       - key: PARENT_EMAIL
         sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
         value: "587"
+      - key: SMTP_SECURE
+        value: "false"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
         sync: false
+      - key: SNAPSHOT_INTERVAL_MINUTES
+        value: "60"
     disk:
-      name: tradeup-data
+      name: alexgetsrich-data
       mountPath: /app/data
       sizeGB: 1

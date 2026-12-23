@@ -46,12 +46,17 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
   const SESSION_COOKIE = 'tradeup_parent_session';
   const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '256kb' }));
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     next();
   });
+
+  function isSecureReq(req) {
+    return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+  }
 
   function getSessionToken(req) {
     const headerToken = req.headers['x-parent-token'];
@@ -329,21 +334,23 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     const pin = String(req.body?.pin || '').trim();
     const account = getAccount(db);
     if (!verifyPin(pin, account.pin_hash)) {
-      return res.status(401).json({ error: 'Incorrect Parent PIN.' });
+      return res.status(401).json({ error: "Incorrect Mom's PIN." });
     }
     const token = generateSessionToken();
     const now = new Date().toISOString();
     const expiresAt = Date.now() + SESSION_TTL_MS;
     db.prepare('DELETE FROM parent_sessions WHERE expires_at < ?').run(Date.now());
     db.prepare('INSERT INTO parent_sessions (token, created_at, expires_at) VALUES (?, ?, ?)').run(token, now, expiresAt);
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
+    const secureAttr = isSecureReq(req) ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
     res.json({ ok: true, token });
   });
 
   app.post('/api/parent/logout', (req, res) => {
     const token = getSessionToken(req);
     if (token) db.prepare('DELETE FROM parent_sessions WHERE token = ?').run(token);
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`);
+    const secureAttr = isSecureReq(req) ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax${secureAttr}; Max-Age=0`);
     res.json({ ok: true });
   });
 
@@ -475,7 +482,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     res.status(500).json({ error: 'Internal server error.' });
   });
 
-  // Optional background equity snapshot timer
+  // Optional background equity snapshot timer + live quote refresh every 5 min
   const snapMinutes = Number(process.env.SNAPSHOT_INTERVAL_MINUTES || 0);
   let snapTimer = null;
   if (snapMinutes > 0) {
@@ -492,14 +499,32 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
     snapTimer.unref?.();
   }
 
-  return { app, db, stopTimer: () => snapTimer && clearInterval(snapTimer) };
+  let quoteTimer = null;
+  if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    syncLiveQuotes(db, { force: true })
+      .then((res) => console.log(`[quotes] Startup sync: ${res.updated || 0} LIVE, ${res.fallback || 0} SIM`))
+      .catch((err) => console.warn('[quotes] Startup sync failed:', err.message));
+    quoteTimer = setInterval(() => {
+      syncLiveQuotes(db, { force: true }).catch((err) => console.warn('[quotes] Refresh failed:', err.message));
+    }, 5 * 60_000);
+    quoteTimer.unref?.();
+  }
+
+  return {
+    app,
+    db,
+    stopTimer: () => {
+      if (snapTimer) clearInterval(snapTimer);
+      if (quoteTimer) clearInterval(quoteTimer);
+    }
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const PORT = Number(process.env.PORT || 3000);
   const { app, db, stopTimer } = createApp();
-  const server = app.listen(PORT, () => {
-    console.log(`TradeUp server running on http://localhost:${PORT} (SMTP emails: ${isEmailConfigured() ? 'enabled' : 'disabled'})`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`TradeUp server running on http://0.0.0.0:${PORT} (SMTP emails: ${isEmailConfigured() ? 'enabled' : 'disabled'})`);
   });
   const shutdown = () => {
     stopTimer();
