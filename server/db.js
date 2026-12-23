@@ -43,7 +43,7 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
     CREATE TABLE IF NOT EXISTS account_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       teen_name TEXT NOT NULL DEFAULT 'Alex',
-      parent_name TEXT NOT NULL DEFAULT 'Parent',
+      parent_name TEXT NOT NULL DEFAULT 'Mom',
       parent_email TEXT NOT NULL DEFAULT 'parent@example.com',
       currency TEXT NOT NULL DEFAULT 'CAD',
       starting_cash REAL NOT NULL DEFAULT 10000,

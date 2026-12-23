@@ -214,7 +214,7 @@ function getGameStats() {
   const nextReward = state.milestoneThreshold * (state.settings.payoutPercent / 100);
   let coachTip = '💡 Tap any ? badge to learn a term (+10 XP)!';
   if (state.pendingReportCount > 0) {
-    coachTip = `🎉 Reward unlocked! ${fmtMoney(state.pendingCashTotal)} ticket awaits parent review.`;
+    coachTip = `🎉 Reward unlocked! ${fmtMoney(state.pendingCashTotal)} ticket awaits Mom's review.`;
   } else if (winStreak >= 2) {
     coachTip = `🔥 ${winStreak}-win streak! Protect gains & stay disciplined.`;
   } else if (remainingToReward <= state.milestoneThreshold * 0.4 && remainingToReward > 0) {
@@ -323,18 +323,19 @@ function openOnboardingModal(startStep = 0) {
   const capText = state.settings.monthlyCap > 0 ? `, up to ${fmtMoney(state.settings.monthlyCap)}/mo` : '';
   const steps = [
     {
-      emoji: '👋',
-      title: `Welcome to TradeUp, ${state.settings.teenName}!`,
-      text: `You start with ${fmtMoney(state.settings.startingCash)} in practice money—zero real risk! Learn how real-world stocks and ETFs work, and earn real cash payouts when you lock in wins.`,
+      emoji: '🎄',
+      title: `Merry Christmas, ${state.settings.teenName}!`,
+      text: `As your Christmas gift this year, your Mom gave you ${fmtMoney(state.settings.startingCash)} in practice money—zero real risk! Learn how real-world stocks and ETFs work and earn real cash payouts from Mom when you lock in wins.`,
       extra: `
+        <div class="chip chip-warn" style="font-size:12px;padding:4px 12px">🎁 A Christmas Gift from Mom</div>
         <div class="onboard-box" style="width:100%;border-color:var(--gold-border);background:var(--gold-soft);text-align:center">
-          <div style="font-size:13px;font-weight:800">🎟️ Real Cash Payout Opportunity</div>
-          <div style="margin-top:4px;font-size:12.5px">Every <strong>${fmtMoney(state.settings.milestoneProfit)}</strong> in Realized Profit unlocks a <strong>${ticketAmt} real cash ticket</strong> (<strong>${state.settings.payoutPercent}%</strong> payout${capText}) reviewed by your parent!</div>
+          <div style="font-size:13px;font-weight:800">🎟️ Real Cash Payout Gift from Mom</div>
+          <div style="margin-top:4px;font-size:12.5px">Every <strong>${fmtMoney(state.settings.milestoneProfit)}</strong> in Realized Profit unlocks a <strong>${ticketAmt} real cash ticket</strong> (<strong>${state.settings.payoutPercent}%</strong> payout${capText}) reviewed by your Mom!</div>
         </div>
         <div class="onboard-flow">
-          <span class="onboard-step-chip">🛡️ Safe Paper Money</span>
+          <span class="onboard-step-chip">🎄 Merry Christmas!</span>
+          <span class="onboard-step-chip">🛡️ Safe Practice Cash</span>
           <span class="onboard-step-chip">📈 US &amp; Canadian Tickers</span>
-          <span class="onboard-step-chip">🎮 XP &amp; Badges</span>
         </div>`
     },
     {
@@ -358,7 +359,7 @@ function openOnboardingModal(startStep = 0) {
     {
       emoji: '🎟️',
       title: 'How You Earn Real Cash Rewards',
-      text: `Every time you lock in ${fmtMoney(state.settings.milestoneProfit)} in Realized Profit (by selling winners), TradeUp sends a Payout Ticket to your parent for ${state.settings.payoutPercent}% in real cash (${fmtMoney(state.settings.milestoneProfit * state.settings.payoutPercent / 100)}).`,
+      text: `Every time you lock in ${fmtMoney(state.settings.milestoneProfit)} in Realized Profit (by selling winners), TradeUp sends a Payout Ticket to your Mom for ${state.settings.payoutPercent}% in real cash (${fmtMoney(state.settings.milestoneProfit * state.settings.payoutPercent / 100)}).`,
       extra: `
         <div class="onboard-flow">
           <span class="onboard-step-chip">1. Buy</span>
@@ -589,7 +590,7 @@ function openReceiptModal(report) {
           </div>
           <div class="form-2col">
             <div class="stat-box"><span>Trader (Teen)</span><strong>${esc(report.teenName)}</strong></div>
-            <div class="stat-box"><span>Parent Reviewer</span><strong>${esc(state.settings.parentName)}</strong><span style="margin-top:2px">${esc(state.settings.parentEmail)}</span></div>
+            <div class="stat-box"><span>Reviewed by</span><strong>${esc(state.settings.parentName)}</strong><span style="margin-top:2px">${esc(state.settings.parentEmail)}</span></div>
           </div>
           <div style="border:1.5px solid var(--gold-border);background:var(--gold-soft);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:13px">
             <div class="kv"><span class="text-muted">Milestone profit window</span><span class="tabular font-semibold">${fmtMoney(report.startProfit)} → ${fmtMoney(report.endProfit)}</span></div>
@@ -607,7 +608,7 @@ function openReceiptModal(report) {
             </div>
           ` : ''}
           <div class="sig-grid">
-            <div class="sig-line">Parent Signature &amp; Date</div>
+            <div class="sig-line">Mom's Signature &amp; Date</div>
             <div class="sig-line">Trader Acknowledgement</div>
           </div>
         </div>
@@ -636,7 +637,7 @@ function renderHeader(g) {
     { id: 'portfolio', label: `🏆 Portfolio (${state.portfolio.holdings.length})` },
     { id: 'learn', label: `📚 Learn (${studiedTopics.size}/${LEARN_LIST.length})` },
     { id: 'history', label: `🧾 History (${state.trades.length})` },
-    { id: 'parent', label: '🔒 Parent Portal', badge: state.pendingReportCount }
+    { id: 'parent', label: "🔒 Mom's Portal", badge: state.pendingReportCount }
   ];
   return `
     <header class="card topbar">
@@ -699,7 +700,7 @@ function renderSummaryStrip() {
   return `
     ${state.pendingReportCount > 0 ? `
       <div class="banner pop-in">
-        <div><strong>🎉 Cash Reward Unlocked!</strong> ${state.pendingReportCount} ticket${state.pendingReportCount > 1 ? 's' : ''} worth <strong class="tabular">${fmtMoney(state.pendingCashTotal)}</strong> waiting in Parent Portal.</div>
+        <div><strong>🎉 Cash Reward Unlocked!</strong> ${state.pendingReportCount} ticket${state.pendingReportCount > 1 ? 's' : ''} worth <strong class="tabular">${fmtMoney(state.pendingCashTotal)}</strong> waiting in Mom's Portal.</div>
         <div class="actions-row">
           <button id="celebrate-btn" class="btn btn-sm">🎊 Celebrate</button>
           <button data-tab="parent" class="btn btn-gold btn-sm">Review Payouts</button>
@@ -1062,8 +1063,8 @@ function renderParentTab() {
       <div class="card lock-card pop-in">
         <div class="lock-icon">🔐</div>
         <div>
-          <h2 style="margin:0;font-size:19px">Parent Portal</h2>
-          <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">Enter your Parent PIN to approve cash reward tickets, print certificates, export ledgers, or customize rules.</p>
+          <h2 style="margin:0;font-size:19px">Mom's Portal</h2>
+          <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">Enter Mom's PIN to approve cash reward tickets, print certificates, export ledgers, or customize rules.</p>
           <p class="text-muted" style="margin:6px 0 0;font-size:12px">Initial demo PIN: <code class="mono font-bold">1234</code></p>
         </div>
         <form id="pin-form" style="display:flex;flex-direction:column;gap:10px;align-items:center">
@@ -1082,7 +1083,7 @@ function renderParentTab() {
     <div class="stack pop-in">
       <div class="card card-pad" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
         <div>
-          <h2 class="card-title" style="font-size:16px">🛡️ Parent Reward Desk</h2>
+          <h2 class="card-title" style="font-size:16px">🛡️ Mom's Reward Desk</h2>
           <p class="text-muted" style="margin:2px 0 0;font-size:12.5px">
             Storage: <strong>Browser local</strong> (deploy Node backend for SMTP email &amp; live quotes) · In-app queue &amp; printable certificates always ready.
           </p>
@@ -1138,9 +1139,9 @@ function renderParentTab() {
           <h3 class="card-title" style="border-bottom:1px solid var(--border-subtle);padding-bottom:8px">⚙️ Reward &amp; Safety Rules</h3>
           <div class="form-2col">
             <div class="field"><label>Teen Name</label><input class="input" name="teenName" value="${esc(s.teenName)}" /></div>
-            <div class="field"><label>Parent Name</label><input class="input" name="parentName" value="${esc(s.parentName)}" /></div>
+            <div class="field"><label>Mom's Name</label><input class="input" name="parentName" value="${esc(s.parentName)}" /></div>
           </div>
-          <div class="field"><label>Parent Report Email</label><input class="input" name="parentEmail" type="email" value="${esc(s.parentEmail)}" /></div>
+          <div class="field"><label>Mom's Report Email</label><input class="input" name="parentEmail" type="email" value="${esc(s.parentEmail)}" /></div>
           <div class="form-2col">
             <div class="field"><label>Currency</label><select class="select" name="currency"><option value="CAD" ${s.currency === 'CAD' ? 'selected' : ''}>CAD ($)</option><option value="USD" ${s.currency === 'USD' ? 'selected' : ''}>USD (US$)</option></select></div>
             <div class="field"><label>Quote Source</label><select class="select" name="quoteMode"><option value="live_fallback" ${s.quoteMode === 'live_fallback' ? 'selected' : ''}>Live API + Sim Fallback</option><option value="simulated" ${s.quoteMode === 'simulated' ? 'selected' : ''}>Simulated Only</option></select></div>
@@ -1239,7 +1240,7 @@ function bindEvents() {
       const res = await api('/api/quotes/sync', { method: 'POST' });
       state = res.state;
       const sync = res.sync;
-      if (sync.skipped) toast('Quote mode is Simulated Only. Change it in Parent Portal.', 'info');
+      if (sync.skipped) toast("Quote mode is Simulated Only. Change it in Mom's Portal.", 'info');
       else toast(`Synced: ${sync.updated} live, ${sync.fallback} sim fallback.`, sync.updated > 0 ? 'success' : 'warning');
       render();
     } catch (err) {
@@ -1322,7 +1323,7 @@ function bindEvents() {
       const xpBonus = hadNote ? ' (+25 XP incl. note bonus!)' : ' (+15 XP)';
       if (res.triggeredReports?.length) {
         launchConfetti(1.6);
-        toast(`🎉 Milestone hit! ${fmtMoney(res.realizedPL, true)} booked — Parent Reward Ticket sent!`, 'gold');
+        toast(`🎉 Milestone hit! ${fmtMoney(res.realizedPL, true)} booked — Reward Ticket sent to Mom!`, 'gold');
       } else if (ui.orderSide === 'SELL' && res.realizedPL > 0) {
         launchConfetti(0.9);
         toast(`💚 Nice win! Sold for ${fmtMoney(res.realizedPL, true)}${xpBonus}`, 'success');
@@ -1395,7 +1396,7 @@ function bindEvents() {
       state.parentAuthed = true;
       ui.pinError = '';
       await loadParentDashboard();
-      toast('Parent Portal unlocked.', 'success');
+      toast("Mom's Portal unlocked.", 'success');
       render();
     } catch (err) {
       ui.pinError = err.message;
@@ -1467,7 +1468,7 @@ function bindEvents() {
       const res = await api('/api/parent/settings', { method: 'PUT', body: JSON.stringify(payload) });
       state = res.state;
       await loadParentDashboard();
-      toast('Parent reward rules saved!', 'success');
+      toast("Mom's reward rules saved!", 'success');
       render();
     } catch (err) {
       toast(err.message, 'error');
@@ -1519,7 +1520,7 @@ function render() {
     ${renderHeader(g)}
     ${ui.tab !== 'parent' && ui.tab !== 'learn' ? renderSummaryStrip() : ''}
     <main class="pop-in">${body}</main>
-    <footer class="footer">TradeUp Paper Trading Studio · Educational simulator only (no real money traded) · Default Parent PIN: <code class="mono">1234</code></footer>
+    <footer class="footer">TradeUp Paper Trading Studio · Educational simulator only (no real money traded) · Default Mom's PIN: <code class="mono">1234</code></footer>
   `;
   bindEvents();
 }

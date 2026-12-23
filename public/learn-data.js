@@ -163,7 +163,7 @@ export const LEARN_TOPICS = {
     risk: 'Safety Skill',
     riskClass: 'chip-live',
     summary: 'Don’t put all your eggs in one basket! Spreading money across different companies, industries, and ETFs reduces big wipeouts.',
-    example: 'TradeUp enforces a parent-configured Max Position Cap (default 40%) so one bad earnings day cannot sink your whole account.',
+    example: 'TradeUp enforces a Mom-set Max Position Cap (default 40%) so one bad earnings day cannot sink your whole account.',
     tip: 'Try holding a mix of broad ETFs (like VFV.TO) plus 2–3 companies you genuinely understand.',
     investopedia: 'https://www.investopedia.com/terms/d/diversification.asp',
     keywords: ['diversification', 'position cap', 'weight', 'risk', 'eggs', 'sizing']
@@ -251,11 +251,11 @@ export const LEARN_TOPICS = {
     icon: '🎟️',
     title: 'Cash Reward Milestone',
     category: 'Core Concepts',
-    risk: 'Parent Rule',
+    risk: "Mom's Rule",
     riskClass: 'chip-warn',
-    summary: 'Every time your Realized Profit climbs by the parent milestone (default $300), TradeUp automatically sends a Payout Ticket worth a set percentage in real cash!',
+    summary: "Every time your Realized Profit climbs by Mom's milestone (default $300), TradeUp automatically sends a Payout Ticket worth a set percentage in real cash!",
     example: 'With $300 milestone & 35% payout: locking in $300 in closed profit earns a $105.00 real cash certificate.',
-    tip: 'Your parent can adjust the milestone, percentage, and monthly cash cap inside the PIN-protected Parent Portal.',
+    tip: "Your Mom can adjust the milestone, percentage, and monthly cash cap inside the PIN-protected Mom's Portal.",
     investopedia: 'https://www.investopedia.com/terms/r/rateofreturn.asp',
     keywords: ['reward', 'payout', 'ticket', 'milestone', 'cash', 'parent']
   }

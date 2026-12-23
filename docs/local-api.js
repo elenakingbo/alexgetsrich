@@ -18,7 +18,7 @@ const SEED_INSTRUMENTS = [
 
 const DEFAULT_SETTINGS = {
   teenName: 'Alex',
-  parentName: 'Parent',
+  parentName: 'Mom',
   parentEmail: 'parent@example.com',
   currency: 'CAD',
   startingCash: 10000,
@@ -89,6 +89,10 @@ function loadDb() {
         raw.settings.payoutPercent = 35;
         raw.settings.monthlyCap = 150;
         raw.settingsVersion = 2;
+        saveDb(raw);
+      }
+      if (raw.settings.parentName === 'Parent') {
+        raw.settings.parentName = 'Mom';
         saveDb(raw);
       }
       return raw;
