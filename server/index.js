@@ -214,7 +214,7 @@ export function createApp({ dbPath = process.env.DB_PATH || path.join(ROOT_DIR, 
 
     const account = getAccount(db);
     if (account.require_note && !note) {
-      return res.status(400).json({ error: 'Parent rule requires a short trade note explaining your thesis.' });
+      return res.status(400).json({ error: "Mom's rule requires a short trade note explaining your thesis." });
     }
 
     const inst = db.prepare('SELECT * FROM instruments WHERE symbol = ?').get(symbol);

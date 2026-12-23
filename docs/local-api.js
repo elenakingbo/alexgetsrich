@@ -298,7 +298,7 @@ export async function localApi(url, opts = {}) {
     const note = String(body.note || '').trim().slice(0, 300);
     if (side !== 'BUY' && side !== 'SELL') throw new Error('Side must be BUY or SELL.');
     if (!Number.isFinite(shares) || shares <= 0) throw new Error('Enter a share quantity greater than 0.');
-    if (db.settings.requireNote && !note) throw new Error('Parent rule requires a short trade thesis note.');
+    if (db.settings.requireNote && !note) throw new Error("Mom's rule requires a short trade thesis note.");
     const inst = getInst(db, symbol);
     if (!inst) throw new Error(`Unknown ticker: ${symbol}`);
     const portfolio = computePortfolio(db);
