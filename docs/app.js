@@ -319,12 +319,18 @@ function openLearnModal(topicId) {
 // ---- Dismissible First-Time Onboarding Tour ----
 function openOnboardingModal(startStep = 0) {
   let step = startStep;
+  const ticketAmt = fmtMoney((state.settings.milestoneProfit * state.settings.payoutPercent) / 100);
+  const capText = state.settings.monthlyCap > 0 ? `, up to ${fmtMoney(state.settings.monthlyCap)}/mo` : '';
   const steps = [
     {
       emoji: '👋',
       title: `Welcome to TradeUp, ${state.settings.teenName}!`,
-      text: `You start with ${fmtMoney(state.settings.startingCash)} in practice money—zero real risk! Practice buying and selling real-world stocks and ETFs while learning how markets actually work.`,
+      text: `You start with ${fmtMoney(state.settings.startingCash)} in practice money—zero real risk! Learn how real-world stocks and ETFs work, and earn real cash payouts when you lock in wins.`,
       extra: `
+        <div class="onboard-box" style="width:100%;border-color:var(--gold-border);background:var(--gold-soft);text-align:center">
+          <div style="font-size:13px;font-weight:800">🎟️ Real Cash Payout Opportunity</div>
+          <div style="margin-top:4px;font-size:12.5px">Every <strong>${fmtMoney(state.settings.milestoneProfit)}</strong> in Realized Profit unlocks a <strong>${ticketAmt} real cash ticket</strong> (<strong>${state.settings.payoutPercent}%</strong> payout${capText}) reviewed by your parent!</div>
+        </div>
         <div class="onboard-flow">
           <span class="onboard-step-chip">🛡️ Safe Paper Money</span>
           <span class="onboard-step-chip">📈 US &amp; Canadian Tickers</span>
