@@ -211,21 +211,42 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
   return db;
 }
 
-export function seedInstruments(db) {
+export function buildSeedInstrumentRows() {
   const now = new Date().toISOString();
-  const stmt = db.prepare(`
-    INSERT OR REPLACE INTO instruments (
-      symbol, name, market, type, description, price, prev_close, open_price,
-      day_high, day_low, volatility, source, updated_at, history_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SIM', ?, ?)
-  `);
-  for (const s of SEED_INSTRUMENTS) {
+  return SEED_INSTRUMENTS.map((s) => {
     const history = seedHistory(s.price, s.vol, 90);
     const prev = history[history.length - 2];
     const open = Number(((prev + s.price) / 2).toFixed(2));
     const hi = Number((Math.max(prev, s.price) * 1.006).toFixed(2));
     const lo = Number((Math.min(prev, s.price) * 0.994).toFixed(2));
-    stmt.run(s.symbol, s.name, s.market, s.type, s.description, s.price, prev, open, hi, lo, s.vol, now, JSON.stringify(history));
+    return {
+      symbol: s.symbol,
+      name: s.name,
+      market: s.market,
+      type: s.type,
+      description: s.description,
+      price: s.price,
+      prev_close: prev,
+      open_price: open,
+      day_high: hi,
+      day_low: lo,
+      volatility: s.vol,
+      source: 'SIM',
+      updated_at: now,
+      history_json: JSON.stringify(history)
+    };
+  });
+}
+
+export function seedInstruments(db) {
+  const stmt = db.prepare(`
+    INSERT OR REPLACE INTO instruments (
+      symbol, name, market, type, description, price, prev_close, open_price,
+      day_high, day_low, volatility, source, updated_at, history_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const r of buildSeedInstrumentRows()) {
+    stmt.run(r.symbol, r.name, r.market, r.type, r.description, r.price, r.prev_close, r.open_price, r.day_high, r.day_low, r.volatility, r.source, r.updated_at, r.history_json);
   }
 }
 
@@ -375,6 +396,123 @@ export function createMilestoneReportsIfNeeded(db, source = 'auto') {
 
   if (created.length > 0) {
     db.prepare('UPDATE account_state SET last_reported_profit = ? WHERE id = 1').run(lastReported);
+  }
+  return created;
+}
+
+export async function computePortfolioEquityFromStore(store, account, preloaded = {}) {
+  const positions = preloaded.positions || await store.listPositions();
+  const instruments = preloaded.instruments || await store.listInstruments();
+  const instMap = new Map(instruments.map((i) => [i.symbol, i]));
+  let invested = 0;
+  let unrealized = 0;
+  const holdings = [];
+  for (const p of positions) {
+    if (Number(p.shares) <= 0.00001) continue;
+    const inst = instMap.get(p.symbol);
+    if (!inst) continue;
+    const value = p.shares * inst.price;
+    const cost = p.shares * p.avg_cost;
+    const pl = value - cost;
+    const plPct = cost > 0 ? (pl / cost) * 100 : 0;
+    invested += value;
+    unrealized += pl;
+    holdings.push({
+      symbol: p.symbol,
+      name: inst.name,
+      market: inst.market,
+      shares: Number(p.shares.toFixed(4)),
+      avgCost: Number(p.avg_cost.toFixed(4)),
+      price: Number(inst.price.toFixed(2)),
+      value: Number(value.toFixed(2)),
+      cost: Number(cost.toFixed(2)),
+      pl: Number(pl.toFixed(2)),
+      plPct: Number(plPct.toFixed(2))
+    });
+  }
+  holdings.sort((a, b) => b.value - a.value);
+  const equity = Number((account.cash + invested).toFixed(2));
+  return { equity, invested: Number(invested.toFixed(2)), unrealized: Number(unrealized.toFixed(2)), holdings };
+}
+
+export async function createMilestoneReportsIfNeededFromStore(store, source = 'auto') {
+  const account = await store.getAccount();
+  const threshold = Math.max(1, Number(account.milestone_profit || 500));
+  const pct = Math.max(0, Number(account.payout_percent || 10));
+  const cap = Math.max(0, Number(account.monthly_cap || 0));
+  const created = [];
+
+  let lastReported = Number(account.last_reported_profit);
+  const realized = Number(account.realized_profit);
+
+  while (realized - lastReported >= threshold - 0.0001) {
+    const allReports = await store.listReports();
+    const startProfit = Number(lastReported.toFixed(2));
+    const endProfit = Number((startProfit + threshold).toFixed(2));
+    const rawPayout = Number((threshold * (pct / 100)).toFixed(2));
+
+    const monthPrefix = account.current_date.slice(0, 7);
+    const monthAllocated = allReports
+      .filter((r) => r.status !== 'Dismissed' && String(r.report_date || '').startsWith(monthPrefix))
+      .reduce((sum, r) => sum + Number(r.cash_payout || 0), 0);
+
+    let cashPayout = rawPayout;
+    let capNote = '';
+    if (cap > 0) {
+      const remainingCap = Math.max(0, cap - monthAllocated);
+      if (rawPayout > remainingCap) {
+        cashPayout = Number(remainingCap.toFixed(2));
+        capNote = `Adjusted to stay within monthly cap (${cap.toFixed(2)}; raw reward ${rawPayout.toFixed(2)}).`;
+      }
+    }
+
+    const reportId = `RPT-${String(allReports.length + 1).padStart(3, '0')}`;
+    const recentSells = await store.listRecentSells(6);
+    const now = new Date().toISOString();
+
+    await store.insertReport({
+      id: reportId,
+      day_number: account.day_number,
+      report_date: account.current_date,
+      created_at: now,
+      teen_name: account.teen_name,
+      start_profit: startProfit,
+      end_profit: endProfit,
+      profit_earned: Number(threshold.toFixed(2)),
+      payout_percent: pct,
+      raw_payout: rawPayout,
+      cash_payout: cashPayout,
+      cap_note: capNote,
+      status: 'Pending Review',
+      source,
+      email_sent: 0,
+      trades_json: JSON.stringify(recentSells),
+      resolved_at: null
+    });
+
+    lastReported = endProfit;
+    created.push({
+      id: reportId,
+      day: account.day_number,
+      date: account.current_date,
+      createdAt: now,
+      teenName: account.teen_name,
+      startProfit,
+      endProfit,
+      profitEarned: Number(threshold.toFixed(2)),
+      payoutPercent: pct,
+      rawPayout,
+      cashPayout,
+      capNote,
+      status: 'Pending Review',
+      source,
+      emailSent: false,
+      trades: recentSells
+    });
+  }
+
+  if (created.length > 0) {
+    await store.updateAccount({ last_reported_profit: lastReported });
   }
   return created;
 }

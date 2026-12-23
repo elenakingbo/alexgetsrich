@@ -1,7 +1,9 @@
-import { getAccount, computePortfolioEquity } from './db.js';
+import { computePortfolioEquityFromStore } from './db.js';
 
 const CACHE_TTL_MS = 60_000;
+const LAZY_SYNC_TTL_MS = 5 * 60_000;
 let lastLiveSyncAt = 0;
+let inflightSync = null;
 
 async function fetchYahooQuote(symbol) {
   const controller = new AbortController();
@@ -69,46 +71,66 @@ async function fetchFinnhubQuote(symbol, apiKey) {
   }
 }
 
-export async function syncLiveQuotes(db, { force = false } = {}) {
-  const account = getAccount(db);
+export async function syncLiveQuotes(store, { force = false, ttlMs = CACHE_TTL_MS } = {}) {
+  const account = await store.getAccount();
   if (account.quote_mode !== 'live_fallback') {
     return { updated: 0, fallback: 0, mode: account.quote_mode, skipped: true };
   }
   const nowMs = Date.now();
-  if (!force && nowMs - lastLiveSyncAt < CACHE_TTL_MS) {
+  if (!force && nowMs - lastLiveSyncAt < ttlMs) {
     return { updated: 0, fallback: 0, mode: account.quote_mode, cached: true };
   }
-  lastLiveSyncAt = nowMs;
+  if (inflightSync) return inflightSync;
 
-  const instruments = db.prepare('SELECT symbol, history_json FROM instruments').all();
-  const finnhubKey = process.env.FINNHUB_API_KEY?.trim();
-  const nowIso = new Date().toISOString();
-  const updateStmt = db.prepare(`
-    UPDATE instruments
-    SET price = ?, prev_close = ?, open_price = ?, day_high = ?, day_low = ?, source = ?, updated_at = ?, history_json = ?
-    WHERE symbol = ?
-  `);
+  inflightSync = (async () => {
+    lastLiveSyncAt = Date.now();
+    const instruments = await store.listInstruments();
+    const finnhubKey = process.env.FINNHUB_API_KEY?.trim();
+    const nowIso = new Date().toISOString();
 
-  let updated = 0;
-  let fallback = 0;
-  await Promise.all(instruments.map(async (inst) => {
-    let quote = finnhubKey ? await fetchFinnhubQuote(inst.symbol, finnhubKey) : null;
-    if (!quote) quote = await fetchYahooQuote(inst.symbol);
-    if (quote) {
-      const existingHist = JSON.parse(inst.history_json || '[]');
-      const nextHist = quote.history || [...existingHist.slice(-89), quote.price];
-      updateStmt.run(quote.price, quote.prevClose, quote.open, quote.dayHigh, quote.dayLow, 'LIVE', nowIso, JSON.stringify(nextHist), inst.symbol);
-      updated += 1;
-    } else {
-      db.prepare('UPDATE instruments SET source = ?, updated_at = ? WHERE symbol = ?').run('SIM', nowIso, inst.symbol);
-      fallback += 1;
-    }
-  }));
+    let updated = 0;
+    let fallback = 0;
+    await Promise.all(instruments.map(async (inst) => {
+      let quote = finnhubKey ? await fetchFinnhubQuote(inst.symbol, finnhubKey) : null;
+      if (!quote) quote = await fetchYahooQuote(inst.symbol);
+      if (quote) {
+        const existingHist = JSON.parse(inst.history_json || '[]');
+        const nextHist = quote.history || [...existingHist.slice(-89), quote.price];
+        await store.updateInstrument(inst.symbol, {
+          price: quote.price,
+          prev_close: quote.prevClose,
+          open_price: quote.open,
+          day_high: quote.dayHigh,
+          day_low: quote.dayLow,
+          source: 'LIVE',
+          updated_at: nowIso,
+          history_json: JSON.stringify(nextHist)
+        });
+        updated += 1;
+      } else {
+        await store.updateInstrument(inst.symbol, { source: 'SIM', updated_at: nowIso });
+        fallback += 1;
+      }
+    }));
 
-  return { updated, fallback, mode: account.quote_mode, syncedAt: nowIso };
+    return { updated, fallback, mode: account.quote_mode, syncedAt: nowIso };
+  })();
+
+  try {
+    return await inflightSync;
+  } finally {
+    inflightSync = null;
+  }
 }
 
-export function advanceSimulatedDay(db, steps = 1) {
+export async function maybeRefreshLiveQuotes(store, preloadedAccount = null) {
+  const account = preloadedAccount || await store.getAccount();
+  if (account.quote_mode !== 'live_fallback') return { skipped: true };
+  if (Date.now() - lastLiveSyncAt < LAZY_SYNC_TTL_MS) return { cached: true };
+  return syncLiveQuotes(store, { force: false, ttlMs: LAZY_SYNC_TTL_MS });
+}
+
+export async function advanceSimulatedDay(store, steps = 1) {
   const regimeMap = {
     normal: { drift: 0.0016, mult: 1.0 },
     bullish: { drift: 0.0085, mult: 1.05 },
@@ -118,8 +140,8 @@ export function advanceSimulatedDay(db, steps = 1) {
 
   const count = Math.max(1, Math.min(30, Number(steps) || 1));
   for (let step = 0; step < count; step++) {
-    const account = getAccount(db);
-    const { equity: startEquity } = computePortfolioEquity(db, account);
+    const account = await store.getAccount();
+    const { equity: startEquity } = await computePortfolioEquityFromStore(store, account);
     const reg = regimeMap[account.market_regime] || regimeMap.normal;
 
     const d = new Date(account.current_date + 'T12:00:00');
@@ -130,15 +152,10 @@ export function advanceSimulatedDay(db, steps = 1) {
     const nextDay = account.day_number + 1;
 
     const marketFactor = (Math.random() - 0.5) * 0.016 * reg.mult;
-    const instruments = db.prepare('SELECT * FROM instruments').all();
+    const instruments = await store.listInstruments();
     const nowIso = new Date().toISOString();
-    const updateInst = db.prepare(`
-      UPDATE instruments
-      SET price = ?, prev_close = ?, open_price = ?, day_high = ?, day_low = ?, source = 'SIM', updated_at = ?, history_json = ?
-      WHERE symbol = ?
-    `);
 
-    for (const inst of instruments) {
+    await Promise.all(instruments.map(async (inst) => {
       const idio = (Math.random() - 0.5) * 2 * inst.volatility * reg.mult;
       const move = reg.drift + marketFactor + idio;
       const nextPrice = Number(Math.max(2, inst.price * (1 + move)).toFixed(2));
@@ -148,17 +165,34 @@ export function advanceSimulatedDay(db, steps = 1) {
       const hist = JSON.parse(inst.history_json || '[]');
       hist.push(nextPrice);
       while (hist.length > 180) hist.shift();
-      updateInst.run(nextPrice, inst.price, open, hi, lo, nowIso, JSON.stringify(hist), inst.symbol);
-    }
+      await store.updateInstrument(inst.symbol, {
+        price: nextPrice,
+        prev_close: inst.price,
+        open_price: open,
+        day_high: hi,
+        day_low: lo,
+        source: 'SIM',
+        updated_at: nowIso,
+        history_json: JSON.stringify(hist)
+      });
+    }));
 
-    db.prepare('UPDATE account_state SET day_number = ?, current_date = ?, day_start_equity = ? WHERE id = 1')
-      .run(nextDay, nextDate, startEquity);
+    await store.updateAccount({
+      day_number: nextDay,
+      current_date: nextDate,
+      day_start_equity: startEquity
+    });
 
-    const updatedAccount = getAccount(db);
-    const { equity: afterEquity } = computePortfolioEquity(db, updatedAccount);
-    db.prepare('INSERT INTO equity_snapshots (day_number, snapshot_date, equity, cash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(nextDay, nextDate, afterEquity, updatedAccount.cash, nowIso);
+    const updatedAccount = await store.getAccount();
+    const { equity: afterEquity } = await computePortfolioEquityFromStore(store, updatedAccount);
+    await store.insertSnapshot({
+      day_number: nextDay,
+      snapshot_date: nextDate,
+      equity: afterEquity,
+      cash: updatedAccount.cash,
+      created_at: nowIso
+    });
   }
 
-  return getAccount(db);
+  return store.getAccount();
 }

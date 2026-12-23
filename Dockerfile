@@ -7,11 +7,8 @@ RUN npm ci --omit=dev
 COPY server ./server
 COPY public ./public
 
-RUN mkdir -p /app/data
-VOLUME ["/app/data"]
-
-ENV PORT=3000
-ENV DB_PATH=/app/data/tradeup.sqlite
-EXPOSE 3000
+ENV NODE_ENV=production
+ENV PORT=8080
+EXPOSE 8080
 
 CMD ["node", "server/index.js"]
