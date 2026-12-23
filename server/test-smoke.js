@@ -78,7 +78,7 @@ try {
   const token = login.json.token;
   assert.ok(token);
 
-  // 7. Trigger demo milestone report & verify automatic calculation (10% of $500 = $50)
+  // 7. Trigger demo milestone report & verify automatic calculation (35% of $300 = $105)
   const demo = await req('/api/parent/reports/demo', {
     method: 'POST',
     headers: { 'x-parent-token': token }
@@ -86,7 +86,7 @@ try {
   assert.equal(demo.status, 201);
   assert.ok(demo.json.triggeredReports.length >= 1);
   const rpt = demo.json.triggeredReports[0];
-  assert.equal(rpt.cashPayout, 50);
+  assert.equal(rpt.cashPayout, 105);
 
   // 8. Approve report as Paid
   const pay = await req(`/api/parent/reports/${rpt.id}/status`, {
@@ -100,7 +100,7 @@ try {
   // 9. Verify dashboard summary + CSV export
   const dash = await req('/api/parent/dashboard', { headers: { 'x-parent-token': token } });
   assert.equal(dash.status, 200);
-  assert.equal(dash.json.summary.totalPaidCash, 50);
+  assert.equal(dash.json.summary.totalPaidCash, 105);
 
   const csv = await req('/api/parent/export.csv', { headers: { 'x-parent-token': token } });
   assert.equal(csv.status, 200);

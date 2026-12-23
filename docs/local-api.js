@@ -22,9 +22,9 @@ const DEFAULT_SETTINGS = {
   parentEmail: 'parent@example.com',
   currency: 'CAD',
   startingCash: 10000,
-  milestoneProfit: 500,
-  payoutPercent: 10,
-  monthlyCap: 200,
+  milestoneProfit: 300,
+  payoutPercent: 35,
+  monthlyCap: 150,
   maxPositionPct: 40,
   dailyLossLimit: 300,
   requireNote: false,
@@ -83,9 +83,19 @@ function createFreshDb(settingsOverride = {}, pin = '1234') {
 function loadDb() {
   try {
     const raw = JSON.parse(localStorage.getItem(DB_KEY) || 'null');
-    if (raw && Array.isArray(raw.instruments) && raw.settings) return raw;
+    if (raw && Array.isArray(raw.instruments) && raw.settings) {
+      if (!raw.settingsVersion && raw.settings.payoutPercent === 10 && raw.settings.milestoneProfit === 500) {
+        raw.settings.milestoneProfit = 300;
+        raw.settings.payoutPercent = 35;
+        raw.settings.monthlyCap = 150;
+        raw.settingsVersion = 2;
+        saveDb(raw);
+      }
+      return raw;
+    }
   } catch {}
   const fresh = createFreshDb();
+  fresh.settingsVersion = 2;
   saveDb(fresh);
   return fresh;
 }

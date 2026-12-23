@@ -253,8 +253,8 @@ export const LEARN_TOPICS = {
     category: 'Core Concepts',
     risk: 'Parent Rule',
     riskClass: 'chip-warn',
-    summary: 'Every time your Realized Profit climbs by the parent milestone (default $500), TradeUp automatically sends a Payout Ticket worth a set percentage in real cash!',
-    example: 'With $500 milestone & 10% payout: locking in $500 in closed profit earns a $50.00 real cash certificate.',
+    summary: 'Every time your Realized Profit climbs by the parent milestone (default $300), TradeUp automatically sends a Payout Ticket worth a set percentage in real cash!',
+    example: 'With $300 milestone & 35% payout: locking in $300 in closed profit earns a $105.00 real cash certificate.',
     tip: 'Your parent can adjust the milestone, percentage, and monthly cash cap inside the PIN-protected Parent Portal.',
     investopedia: 'https://www.investopedia.com/terms/r/rateofreturn.asp',
     keywords: ['reward', 'payout', 'ticket', 'milestone', 'cash', 'parent']
