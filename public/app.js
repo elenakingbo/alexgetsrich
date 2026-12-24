@@ -721,22 +721,22 @@ function renderHeader(g) {
           </div>
           <div>
             <h1>TradeUp <span class="chip chip-blue">👋 ${esc(s.teenName)}</span></h1>
-            <p>Day ${state.day} (${esc(state.currentDate)}) · US &amp; TSX Paper Trading</p>
+            <p>Day ${state.day} (${esc(state.currentDate)}) · Signed in as <strong>${esc(state.user?.username || 'user')}</strong></p>
           </div>
         </div>
-        <div class="controls">
-          <button id="guide-btn" class="btn" title="Open beginner tour">🎓 Guide</button>
-          <select id="regime-select" class="select select-inline" aria-label="Market mood">
-            <option value="normal" ${s.marketRegime === 'normal' ? 'selected' : ''}>☀️ Calm Day</option>
-            <option value="bullish" ${s.marketRegime === 'bullish' ? 'selected' : ''}>🚀 Bullish Rally</option>
-            <option value="volatile" ${s.marketRegime === 'volatile' ? 'selected' : ''}>⚡ Wild Week</option>
-            <option value="pullback" ${s.marketRegime === 'pullback' ? 'selected' : ''}>🌧️ Pullback</option>
-          </select>
-          <button id="sync-quotes-btn" class="btn">${s.quoteMode === 'live_fallback' ? '↻ Live Quotes' : '🎮 Sim Mode'}</button>
-          <button id="next-day-btn" class="btn btn-primary">Next Day →</button>
-          <button id="theme-toggle-btn" class="btn" title="Toggle theme">${ui.theme === 'dark' ? '☀️' : '🌙'}</button>
-          <button id="signout-btn" class="btn" title="Sign out of ${esc(state.user?.username || 'account')}">Sign Out</button>
-        </div>
+        <button id="signout-btn" class="btn btn-sm" style="margin-left:auto;white-space:nowrap" title="Sign out of ${esc(state.user?.username || 'account')}">🚪 Sign Out (${esc(state.user?.username || 'account')})</button>
+      </div>
+      <div class="controls">
+        <button id="guide-btn" class="btn" title="Open beginner tour">🎓 Guide</button>
+        <select id="regime-select" class="select select-inline" aria-label="Market mood">
+          <option value="normal" ${s.marketRegime === 'normal' ? 'selected' : ''}>☀️ Calm Day</option>
+          <option value="bullish" ${s.marketRegime === 'bullish' ? 'selected' : ''}>🚀 Bullish Rally</option>
+          <option value="volatile" ${s.marketRegime === 'volatile' ? 'selected' : ''}>⚡ Wild Week</option>
+          <option value="pullback" ${s.marketRegime === 'pullback' ? 'selected' : ''}>🌧️ Pullback</option>
+        </select>
+        <button id="sync-quotes-btn" class="btn">${s.quoteMode === 'live_fallback' ? '↻ Live Quotes' : '🎮 Sim Mode'}</button>
+        <button id="next-day-btn" class="btn btn-primary">Next Day →</button>
+        <button id="theme-toggle-btn" class="btn" title="Toggle theme">${ui.theme === 'dark' ? '☀️' : '🌙'}</button>
       </div>
 
       <div class="xp-strip">
@@ -1176,13 +1176,14 @@ function renderParentTab() {
         <div>
           <h2 style="margin:0;font-size:19px">Mom's Portal</h2>
           <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">Enter Mom's PIN to approve cash reward tickets, print certificates, export ledgers, or customize rules.</p>
-          <p class="text-muted" style="margin:6px 0 0;font-size:12px">Initial demo PIN: <code class="mono font-bold">1234</code></p>
+          <p class="text-muted" style="margin:6px 0 0;font-size:12px">Currently signed in as <strong>${esc(state.user?.username || 'user')}</strong>.</p>
         </div>
         <form id="pin-form" style="display:flex;flex-direction:column;gap:10px;align-items:center">
           <input id="pin-input" class="input pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autofocus />
           ${ui.pinError ? `<div class="text-loss" style="font-size:12px;font-weight:600">${esc(ui.pinError)}</div>` : ''}
           <button type="submit" class="btn btn-primary">Unlock Portal</button>
         </form>
+        <button id="portal-signout-btn" type="button" class="btn btn-sm" style="margin-top:4px">🚪 Sign Out &amp; Switch to Mom's Account</button>
       </div>
     `;
   }
@@ -1343,15 +1344,18 @@ function bindEvents() {
   document.getElementById('guide-btn')?.addEventListener('click', () => openOnboardingModal(0));
   document.getElementById('celebrate-btn')?.addEventListener('click', () => launchConfetti(1.4));
 
-  document.getElementById('signout-btn')?.addEventListener('click', async () => {
+  const handleSignOut = async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     state = null;
     parentData = null;
     ui.authenticated = false;
+    ui.pinError = '';
     ui.tab = 'trade';
     toast('Signed out safely.', 'info');
     renderLoginScreen();
-  });
+  };
+  document.getElementById('signout-btn')?.addEventListener('click', handleSignOut);
+  document.getElementById('portal-signout-btn')?.addEventListener('click', handleSignOut);
 
   document.getElementById('passwords-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1690,7 +1694,7 @@ function render() {
     ${renderHeader(g)}
     ${ui.tab !== 'parent' && ui.tab !== 'learn' ? renderSummaryStrip() : ''}
     <main class="pop-in">${body}</main>
-    <footer class="footer">TradeUp Paper Trading Studio · Educational simulator only (no real money traded) · Default Mom's PIN: <code class="mono">1234</code></footer>
+    <footer class="footer">TradeUp Paper Trading Studio · Educational simulator only (no real money traded) · Built by Mom for ${esc(state.settings.teenName)}</footer>
   `;
   bindEvents();
 }

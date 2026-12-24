@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tradeup-shell-v1';
+const CACHE_NAME = 'tradeup-shell-v2';
 const SHELL_ASSETS = ['/', '/styles.css', '/app.js', '/learn-data.js', '/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
