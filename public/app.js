@@ -727,15 +727,23 @@ function renderHeader(g) {
         <button id="signout-btn" class="btn btn-sm" style="margin-left:auto;white-space:nowrap" title="Sign out of ${esc(state.user?.username || 'account')}">🚪 Sign Out (${esc(state.user?.username || 'account')})</button>
       </div>
       <div class="controls">
+        <div class="mode-toggle" role="group" aria-label="Market data mode">
+          <button type="button" data-market-mode="live_fallback" class="${s.quoteMode !== 'simulated' ? 'active-live' : ''}">📡 Real Market</button>
+          <button type="button" data-market-mode="simulated" class="${s.quoteMode === 'simulated' ? 'active-sim' : ''}">🎮 Sim Market</button>
+        </div>
+        ${s.quoteMode === 'simulated' ? `
+          <span class="chip chip-warn">Practice Prices</span>
+          <select id="regime-select" class="select select-inline" aria-label="Market mood">
+            <option value="normal" ${s.marketRegime === 'normal' ? 'selected' : ''}>☀️ Calm Day</option>
+            <option value="bullish" ${s.marketRegime === 'bullish' ? 'selected' : ''}>🚀 Bullish Rally</option>
+            <option value="volatile" ${s.marketRegime === 'volatile' ? 'selected' : ''}>⚡ Wild Week</option>
+            <option value="pullback" ${s.marketRegime === 'pullback' ? 'selected' : ''}>🌧️ Pullback</option>
+          </select>
+          <button id="next-day-btn" class="btn btn-primary">Next Day →</button>
+        ` : `
+          <button id="sync-quotes-btn" class="btn">↻ Refresh Quotes</button>
+        `}
         <button id="guide-btn" class="btn" title="Open beginner tour">🎓 Guide</button>
-        <select id="regime-select" class="select select-inline" aria-label="Market mood">
-          <option value="normal" ${s.marketRegime === 'normal' ? 'selected' : ''}>☀️ Calm Day</option>
-          <option value="bullish" ${s.marketRegime === 'bullish' ? 'selected' : ''}>🚀 Bullish Rally</option>
-          <option value="volatile" ${s.marketRegime === 'volatile' ? 'selected' : ''}>⚡ Wild Week</option>
-          <option value="pullback" ${s.marketRegime === 'pullback' ? 'selected' : ''}>🌧️ Pullback</option>
-        </select>
-        <button id="sync-quotes-btn" class="btn">${s.quoteMode === 'live_fallback' ? '↻ Live Quotes' : '🎮 Sim Mode'}</button>
-        <button id="next-day-btn" class="btn btn-primary">Next Day →</button>
         <button id="theme-toggle-btn" class="btn" title="Toggle theme">${ui.theme === 'dark' ? '☀️' : '🌙'}</button>
       </div>
 
@@ -1225,7 +1233,7 @@ function renderParentTab() {
                     <strong>${esc(r.id)}</strong>
                     <span class="chip ${r.status === 'Paid' ? 'chip-live' : r.status === 'Pending Review' ? 'chip-warn' : ''}">${esc(r.status)}</span>
                     ${r.emailSent ? '<span class="chip chip-live">Email Sent</span>' : ''}
-                    ${r.source === 'demo' ? '<span class="chip">Demo</span>' : ''}
+                    ${r.source === 'demo' ? '<span class="chip">Demo</span>' : r.source === 'simulated' ? '<span class="chip chip-warn">🎮 Sim Mode</span>' : '<span class="chip chip-live">📡 Real Market</span>'}
                   </div>
                   <div class="text-muted" style="font-size:12px;margin-top:2px">${esc(r.date)} · Day ${r.day} · Window ${fmtMoney(r.startProfit)} → ${fmtMoney(r.endProfit)}</div>
                 </div>
@@ -1380,6 +1388,27 @@ function bindEvents() {
     render();
   });
 
+  document.querySelectorAll('[data-market-mode]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const targetMode = el.getAttribute('data-market-mode');
+      if (!targetMode || targetMode === state.settings.quoteMode) return;
+      try {
+        toast(targetMode === 'live_fallback' ? 'Switching to Real Market & syncing live prices…' : 'Switching to Simulated Market (practice prices)…', 'info');
+        const res = await api('/api/market/mode', { method: 'POST', body: JSON.stringify({ mode: targetMode }) });
+        state = res.state;
+        if (targetMode === 'live_fallback') {
+          const sync = res.sync || {};
+          toast(`📡 Real Market active (${sync.updated || 0} live quotes synced).`, 'success');
+        } else {
+          toast('🎮 Sim Market active — use Mood & Next Day to practice!', 'info');
+        }
+        render();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
   document.getElementById('regime-select')?.addEventListener('change', async (e) => {
     const res = await api('/api/market/regime', { method: 'POST', body: JSON.stringify({ regime: e.target.value }) });
     state = res.state;
@@ -1389,11 +1418,11 @@ function bindEvents() {
 
   document.getElementById('sync-quotes-btn')?.addEventListener('click', async () => {
     try {
-      toast('Checking live quotes (simulated fallback if unreachable)…', 'info');
+      toast('Refreshing real market quotes…', 'info');
       const res = await api('/api/quotes/sync', { method: 'POST' });
       state = res.state;
       const sync = res.sync;
-      if (sync.skipped) toast("Quote mode is Simulated Only. Change it in Mom's Portal.", 'info');
+      if (sync.skipped) toast('Switch to Real Market to refresh live quotes.', 'info');
       else toast(`Synced: ${sync.updated} live, ${sync.fallback} sim fallback.`, sync.updated > 0 ? 'success' : 'warning');
       render();
     } catch (err) {
@@ -1402,11 +1431,15 @@ function bindEvents() {
   });
 
   document.getElementById('next-day-btn')?.addEventListener('click', async () => {
-    const res = await api('/api/market/advance', { method: 'POST', body: JSON.stringify({ steps: 1 }) });
-    state = res.state;
-    checkLevelUp();
-    toast(`🌅 Welcome to Day ${state.day} (+5 XP)!`, 'info');
-    render();
+    try {
+      const res = await api('/api/market/advance', { method: 'POST', body: JSON.stringify({ steps: 1 }) });
+      state = res.state;
+      checkLevelUp();
+      toast(`🌅 Welcome to Day ${state.day} (+5 XP)!`, 'info');
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
   });
 
   const ws = document.getElementById('watchlist-search');

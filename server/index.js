@@ -332,7 +332,21 @@ export async function createApp({
     res.json({ sync: result, state: await buildPublicState(req) });
   }));
 
+  app.post('/api/market/mode', requireAuth, asyncHandler(async (req, res) => {
+    const mode = req.body?.mode === 'simulated' ? 'simulated' : 'live_fallback';
+    await store.updateAccount({ quote_mode: mode });
+    let sync = null;
+    if (mode === 'live_fallback') {
+      sync = await syncLiveQuotes(store, { force: true });
+    }
+    res.json({ mode, sync, state: await buildPublicState(req) });
+  }));
+
   app.post('/api/market/advance', requireAuth, asyncHandler(async (req, res) => {
+    const account = await store.getAccount();
+    if (account.quote_mode !== 'simulated') {
+      return res.status(400).json({ error: 'Switch to Simulated Market to fast-forward days.' });
+    }
     const steps = Math.max(1, Math.min(10, Number(req.body?.steps || 1)));
     await advanceSimulatedDay(store, steps);
     res.json({ state: await buildPublicState(req) });
@@ -455,7 +469,8 @@ export async function createApp({
       });
     }
 
-    const newReports = side === 'SELL' ? await createMilestoneReportsIfNeededFromStore(store, 'auto') : [];
+    const reportSource = account.quote_mode === 'simulated' ? 'simulated' : 'auto';
+    const newReports = side === 'SELL' ? await createMilestoneReportsIfNeededFromStore(store, reportSource) : [];
     await dispatchMilestoneEmails(newReports);
 
     res.status(201).json({

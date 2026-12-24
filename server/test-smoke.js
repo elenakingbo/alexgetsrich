@@ -200,7 +200,22 @@ async function runSuite(label, opts, cleanup) {
     assert.equal(usSell.status, 201);
     assert.ok(usSell.json.realizedPL < 0);
 
-    // 7. Advance simulated day & verify equity snapshot created
+    // 7. Advancing simulated day is blocked in Real Market mode, then unlocked in Simulated Market
+    const blockedAdv = await req('/api/market/advance', {
+      method: 'POST',
+      headers: teenHeaders,
+      body: JSON.stringify({ steps: 1 })
+    });
+    assert.equal(blockedAdv.status, 400);
+
+    const switchSim = await req('/api/market/mode', {
+      method: 'POST',
+      headers: teenHeaders,
+      body: JSON.stringify({ mode: 'simulated' })
+    });
+    assert.equal(switchSim.status, 200);
+    assert.equal(switchSim.json.state.settings.quoteMode, 'simulated');
+
     const adv = await req('/api/market/advance', {
       method: 'POST',
       headers: teenHeaders,
