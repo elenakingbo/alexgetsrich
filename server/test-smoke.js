@@ -225,11 +225,11 @@ async function runSuite(label, opts, cleanup) {
     assert.equal(momState.json.onboardingDone, true);
     assert.equal(momState.json.parentAuthed, true);
 
-    // 9. Demo milestone ticket -> 35% of $300 = $105
+    // 9. Demo milestone ticket -> 25% of $300 = $75
     const demo = await req('/api/parent/reports/demo', { method: 'POST', headers: momHeaders });
     assert.equal(demo.status, 201);
     const rpt = demo.json.triggeredReports[0];
-    assert.equal(rpt.cashPayout, 105);
+    assert.equal(rpt.cashPayout, 75);
 
     const pay = await req(`/api/parent/reports/${rpt.id}/status`, {
       method: 'POST',

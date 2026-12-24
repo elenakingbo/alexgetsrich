@@ -21,7 +21,7 @@ function defaultAccountSeed() {
     current_date: today,
     day_start_equity: 10000,
     milestone_profit: 300,
-    payout_percent: 35,
+    payout_percent: 25,
     monthly_cap: 150,
     max_position_pct: 40,
     daily_loss_limit: 300,

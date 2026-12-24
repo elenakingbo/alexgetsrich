@@ -54,7 +54,7 @@ export function initDb(dbPath = process.env.DB_PATH || './data/tradeup.sqlite') 
       current_date TEXT NOT NULL,
       day_start_equity REAL NOT NULL DEFAULT 10000,
       milestone_profit REAL NOT NULL DEFAULT 300,
-      payout_percent REAL NOT NULL DEFAULT 35,
+      payout_percent REAL NOT NULL DEFAULT 25,
       monthly_cap REAL NOT NULL DEFAULT 150,
       max_position_pct REAL NOT NULL DEFAULT 40,
       daily_loss_limit REAL NOT NULL DEFAULT 300,

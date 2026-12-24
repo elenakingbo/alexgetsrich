@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS = {
   currency: 'CAD',
   startingCash: 10000,
   milestoneProfit: 300,
-  payoutPercent: 35,
+  payoutPercent: 25,
   monthlyCap: 150,
   maxPositionPct: 40,
   dailyLossLimit: 300,
@@ -107,12 +107,17 @@ function loadDb() {
         raw.settingsVersion = 3;
         dirty = true;
       }
+      if ((raw.settingsVersion || 0) < 4 && raw.settings.payoutPercent === 35) {
+        raw.settings.payoutPercent = 25;
+        raw.settingsVersion = 4;
+        dirty = true;
+      }
       if (dirty) saveDb(raw);
       return raw;
     }
   } catch {}
   const fresh = createFreshDb();
-  fresh.settingsVersion = 3;
+  fresh.settingsVersion = 4;
   saveDb(fresh);
   return fresh;
 }

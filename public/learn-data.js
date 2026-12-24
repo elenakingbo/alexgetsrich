@@ -267,7 +267,7 @@ export const LEARN_TOPICS = {
     risk: "Mom's Rule",
     riskClass: 'chip-warn',
     summary: "Every time your Realized Profit climbs by Mom's milestone (default $300), TradeUp automatically sends a Payout Ticket worth a set percentage in real cash!",
-    example: 'With $300 milestone & 35% payout: locking in $300 in closed profit earns a $105.00 real cash certificate.',
+    example: 'With $300 milestone & 25% payout: locking in $300 in closed profit earns a $75.00 real cash certificate.',
     tip: "Your Mom can adjust the milestone, percentage, and monthly cash cap inside the PIN-protected Mom's Portal.",
     investopedia: 'https://www.investopedia.com/terms/r/rateofreturn.asp',
     keywords: ['reward', 'payout', 'ticket', 'milestone', 'cash', 'parent']
